@@ -47,11 +47,15 @@ from .vendor import (  # noqa: F401
     activate_vendor_status,
     create_vendor_profile,
     check_listing_permission,
+    CompleteVendorRegistrationView,
+    create_vendor_notification,
+)
+from .vendor_notifications import (  # noqa: F401
     vendor_notifications,
     mark_all_notifications_read,
     out_of_stock_alerts,
-    CompleteVendorRegistrationView,
-    create_vendor_notification,
+)
+from .vendor_upgrade import (  # noqa: F401
     upgrade_to_seller,
     notify_admins_vendor_upgrade,
     send_upgrade_confirmation_email,
@@ -67,6 +71,8 @@ from .vendor_stats import (  # noqa: F401
 from .kyc import (  # noqa: F401
     AdminVendorKYCView,
     VendorKYCSumbitView,
+)
+from .admin_kyc import (  # noqa: F401
     admin_kyc_dashboard,
     admin_vendor_kyc_list,
     admin_vendor_kyc_detail,

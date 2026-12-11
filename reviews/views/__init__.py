@@ -18,10 +18,12 @@ from .platform import (  # noqa: F401
 from .seller import (  # noqa: F401
     SellerReviewsView,
     SellerListingReviewsView,
-    SellerAverageRatingView,
     SellerPositiveReviewsView,
     SellerPendingReplyView,
     SellerNegativeReviewsView,
+)
+from .seller_insights import (  # noqa: F401
+    SellerAverageRatingView,
     SellerResponseHistoryView,
     SellerReviewAnalyticsView,
 )
@@ -29,8 +31,10 @@ from .admin_reviews import (  # noqa: F401
     AdminReviewsDashboardView,
     AdminAllReviewsView,
     AdminReviewModerationView,
-    AdminPlatformAnalyticsView,
     AdminUserReviewsView,
+)
+from .platform_analytics import (  # noqa: F401
+    AdminPlatformAnalyticsView,
 )
 
 __all__ = [
