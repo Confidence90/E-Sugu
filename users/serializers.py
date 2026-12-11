@@ -247,10 +247,10 @@ class RequestResetPasswordAPISerializer(serializers.Serializer):
         # ✅ SOLUTION 3 : Détection automatique
         if user.is_seller:
             # Frontend vendeur (port 5173)
-            reset_url = f"http://localhost:5173/reset-password?uidb64={uidb64}&token={token}"
+            reset_url = f"{settings.FRONTEND_URL}/reset-password?uidb64={uidb64}&token={token}"
         else:
             # Frontend acheteur (port 5174) - CELUI QUE VOUS AVEZ
-            reset_url = f"http://localhost:5173/reset-password?uidb64={uidb64}&token={token}"
+            reset_url = f"{settings.FRONTEND_URL}/reset-password?uidb64={uidb64}&token={token}"
         
         logger.info(f"🔗 Lien généré pour {user.email} (seller: {user.is_seller}): {reset_url}")
         

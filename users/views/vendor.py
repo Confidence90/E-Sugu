@@ -634,7 +634,7 @@ Nous avons bien reçu votre demande de conversion en vendeur sur E-Sugu.
    Notre équipe examinera votre dossier sous 24-48h.
 
 🔗 **Accéder à votre espace :**  
-http://localhost:5173/vendor/upgrade
+{settings.FRONTEND_URL}/vendor/upgrade
 
 Une fois votre dossier validé, vous pourrez commencer à vendre sur E-Sugu !
 

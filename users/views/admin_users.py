@@ -345,7 +345,7 @@ Voici votre code de réinitialisation : **{code}**
 ⏰ Ce code est valable pendant 5 minutes.
 
 Pour réinitialiser votre mot de passe :
-1. Rendez-vous sur : http://localhost:5173/reset-password
+1. Rendez-vous sur : {settings.FRONTEND_URL}/reset-password
 2. Entrez votre email : {user.email}
 3. Entrez le code ci-dessus
 4. Créez votre nouveau mot de passe

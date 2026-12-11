@@ -290,7 +290,7 @@ class CustomGoogleCallbackView(OAuth2CallbackView):
 
                 refresh = RefreshToken.for_user(user)
                 redirect_url = (
-                    f'http://localhost:5173/auth/callback?'
+                    f'{settings.FRONTEND_URL}/auth/callback?'
                     f'access_token={str(refresh.access_token)}&'
                     f'refresh_token={str(refresh)}&'
                     f'email={user.email}'  # Ajouter l'email
@@ -314,7 +314,7 @@ class FacebookLoginView(APIView):
         # 1️⃣ Récupération du token OU du code
         access_token = request.data.get("access_token")
         code = request.data.get("code")
-        redirect_uri = request.data.get("redirect_uri", "http://localhost:5173/auth/facebook/callback")
+        redirect_uri = request.data.get("redirect_uri", f"{settings.FRONTEND_URL}/auth/facebook/callback")
         
         # 2️⃣ Vérification configuration
         facebook_app_id = settings.SOCIAL_AUTH_FACEBOOK_KEY

@@ -5,13 +5,16 @@ from rest_framework.response import Response
 from ..models import Order, OrderItem
 from ..serializers import OrderSerializer
 from paniers.models import Panier  # ton modèle de panier renommé
-from decimal import Decimal 
+from decimal import Decimal
 from payments.models import Transaction  # Import the Transaction model
 from notifications.models import Notification  # Import the Notification model
 import csv
 from rest_framework.decorators import permission_classes, action
 from datetime import datetime
 from django.http import HttpResponse
+from django.db import transaction as db_transaction
+import logging
+logger = logging.getLogger(__name__)
 
 
 class OrderViewSet(viewsets.ReadOnlyModelViewSet):
@@ -48,91 +51,65 @@ class OrderViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class CreateOrderView(APIView):
+    """POST : créer une commande à partir du panier. GET : prévisualiser cette commande."""
     permission_classes = [permissions.IsAuthenticated]
 
-    def get(self, request):
+    def post(self, request):
+        user = request.user
         try:
-            user = request.user
-            panier_items = Panier.objects.filter(user=user)
+            panier = Panier.objects.get(user=user)
+        except Panier.DoesNotExist:
+            return Response({'error': 'Panier non trouvé'}, status=status.HTTP_400_BAD_REQUEST)
 
-            try:
-                panier = Panier.objects.get(user=user)
-            except Panier.DoesNotExist:
-                return Response({'error': 'Panier non trouvé'}, status=status.HTTP_400_BAD_REQUEST)
+        if not panier.items.exists():
+            return Response({'error': 'Votre panier est vide.'}, status=status.HTTP_400_BAD_REQUEST)
 
-            # 🔥 Validation du panier avant création de commande
-            can_create, validation_message = panier.can_create_order()
-            if not can_create:
-                return Response({'error': validation_message}, status=status.HTTP_400_BAD_REQUEST)
-            
-            if not panier_items.exists():
-                return Response({'error': 'Votre panier est vide.'}, status=status.HTTP_400_BAD_REQUEST)
-            
-            from django.db import transaction  # Ensure transaction is imported
+        # Validation du panier (stock disponible) avant création de commande
+        can_create, validation_message = panier.can_create_order()
+        if not can_create:
+            return Response({'error': validation_message}, status=status.HTTP_400_BAD_REQUEST)
 
-            with transaction.atomic():
+        payment_method = request.data.get('payment_method', 'momo')
+        try:
+            with db_transaction.atomic():
                 order = Order.objects.create(
                     user=user,
+                    status='pending',
                     shipping_country=request.data.get('shipping_country', ''),
                     shipping_method=request.data.get('shipping_method', ''),
-                    total_price=0  # sera mis à jour plus tard
+                    shipping_address=request.data.get('shipping_address', ''),
                 )
-                total = Decimal('0.00')
-
-                for panier_item in panier.items.all():
+                for panier_item in panier.items.select_related('listing__user'):
                     listing = panier_item.listing
-                    price = listing.price
-                    quantity = panier_item.quantity
                     OrderItem.objects.create(
+                        order=order, listing=listing, quantity=panier_item.quantity, price=listing.price
+                    )
+                    # Une transaction de paiement par article, comme le paiement Stripe (app payments).
+                    # Commission et montant net sont calculés par Transaction.save().
+                    # Le stock sera décompté au paiement, pas ici.
+                    Transaction.objects.create(
                         order=order,
                         listing=listing,
-                        quantity=quantity,
-                        price=price,
+                        user=user,
+                        seller=listing.user,
+                        quantity=panier_item.quantity,
+                        amount=listing.price,
+                        payment_method=payment_method,
+                        status='pending',
                     )
-                    if not listing.mark_as_sold(quantity):
-                        raise Exception(f"Stock insuffisant pour {listing.title}")
-                    
-                    # 🔥 NOTIFICATION au vendeur
                     Notification.objects.create(
                         user=listing.user,
                         type='order',
-                        content=f'Nouvelle commande pour "{listing.title}" - Quantité: {quantity} - Commande #{order.order_number}'
+                        content=f'Nouvelle commande pour "{listing.title}" - Quantité: {panier_item.quantity} - Commande #{order.order_number}'
                     )
-                    
-                    # Vérifier si le stock est épuisé après cette commande
-                    if listing.is_out_of_stock:
-                        Notification.objects.create(
-                            user=listing.user,
-                            type='listing',
-                            content=f'Votre produit "{listing.title}" est maintenant épuisé.'
-                        )
-                    
-                    total += price * quantity
-                
-                order.total_price = total
-                order.save()
-
-                payment_method = request.data.get('payment_method', 'momo')
-                transaction_obj = Transaction.objects.create(
-                    order=order,
-                    user=user,
-                    amount=total,
-                    payment_method=payment_method,
-                    status='pending'
-                )
-                
-                # Calculer le net amount (exemple: 5% de commission)
-                commission = total * Decimal('0.05')
-                transaction_obj.commission = commission
-                transaction_obj.net_amount = total - commission
-                transaction_obj.save()
-
-                panier_items.all().delete()  # vider le panier après commande
-                serializer = OrderSerializer(order)
-
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
+                order.update_total()
+                panier.items.all().delete()  # vider le panier (sans supprimer le panier lui-même)
         except Exception as e:
-            return Response({'error': f'Erreur lors de la création de la commande:{str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+            logger.error(f"Erreur création commande depuis le panier: {e}", exc_info=True)
+            return Response({'error': 'Erreur lors de la création de la commande'}, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
+
     def get(self, request):
         """
         Prévisualiser la commande à partir du panier
@@ -179,6 +156,9 @@ class CreateOrderView(APIView):
 
 # Nouvelle view pour les actions groupées
 class BulkOrderActionView(APIView):
+    """Actions groupées de l'acheteur sur ses propres commandes."""
+    permission_classes = [permissions.IsAuthenticated]
+
     def post(self, request):
         order_ids = request.data.get('order_ids', [])
         action = request.data.get('action')
@@ -186,12 +166,20 @@ class BulkOrderActionView(APIView):
         orders = Order.objects.filter(id__in=order_ids, user=request.user)
         
         if action == 'mark_packaged':
-            orders.update(is_packaged=True)
+            updated = orders.update(is_packaged=True)
         elif action == 'update_status':
-            new_status = request.data.get('status')
-            orders.update(status=new_status)
+            # L'acheteur ne peut qu'annuler : les autres statuts (expédiée, livrée...) relèvent
+            # du vendeur, de l'admin ou de la confirmation de réception (séquestre).
+            if request.data.get('status') != 'cancelled':
+                return Response(
+                    {'error': "Seule l'annulation (status='cancelled') est autorisée."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            updated = sum(1 for order in orders if order.cancel_order())
+        else:
+            return Response({'error': 'Action invalide'}, status=status.HTTP_400_BAD_REQUEST)
         
-        return Response({'updated': orders.count()})
+        return Response({'updated': updated})
 
 
 class ExportOrdersView(APIView):

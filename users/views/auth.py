@@ -283,7 +283,7 @@ Félicitations! Votre compte vendeur a été créé avec succès.
 ⏳ Votre compte sera activé après validation KYC par notre équipe.
 Vous recevrez une notification par email une fois validé.
 
-🔗 Accédez à votre espace vendeur : http://localhost:5173/vendor/dashboard
+🔗 Accédez à votre espace vendeur : {settings.FRONTEND_URL}/vendor/dashboard
 
 Pour toute question, contactez-nous à support@e-sugu.com.
 

@@ -135,7 +135,7 @@ Vous pouvez dès maintenant :
 • Accéder à toutes les fonctionnalités vendeur
 
 🔗 Connectez-vous à votre espace vendeur : 
-http://localhost:5173/vendor/dashboard
+{settings.FRONTEND_URL}/vendor/dashboard
 
 Pour toute assistance, notre équipe support est disponible.
 
@@ -168,7 +168,7 @@ Votre demande de création de compte vendeur nécessite des modifications.
 4. Soumettez à nouveau pour validation
 
 🔗 Accéder à votre profil : 
-http://localhost:5173/vendor/profile
+{settings.FRONTEND_URL}/vendor/profile
 
 Une fois les corrections effectuées, notre équipe réexaminera votre demande.
 
@@ -669,7 +669,7 @@ Vous pouvez désormais :
 • Accéder à toutes les fonctionnalités vendeur
 
 🔗 Connectez-vous à votre espace vendeur : 
-http://localhost:5173/vendor/dashboard
+{settings.FRONTEND_URL}/vendor/dashboard
 
 Pour toute assistance, notre équipe support est disponible.
 
@@ -708,7 +708,7 @@ Votre dossier KYC nécessite des corrections avant validation.
 - Score KYC actuel : {vendor_profile.kyc_confidence_score}/100
 
 🔗 Accéder à votre profil : 
-http://localhost:5173/vendor/profile
+{settings.FRONTEND_URL}/vendor/profile
 
 Une fois les corrections effectuées, notre équipe réexaminera votre dossier.
 

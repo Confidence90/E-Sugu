@@ -168,6 +168,22 @@ class Order(models.Model):
         
         return True
     
+    def release_payment_to_seller(self):
+        """Libérer les paiements en séquestre (held) de la commande vers les vendeurs.
+
+        Chaque transaction de paiement (payments.Transaction) correspond à un article ;
+        sa libération est gérée par Transaction.release_payment_to_seller(). Renvoie le
+        nombre de transactions libérées.
+        """
+        released = 0
+        for transaction in self.transactions.filter(status='held'):
+            if transaction.release_payment_to_seller():
+                released += 1
+        if released:
+            self.released_at = timezone.now()
+            self.save(update_fields=['released_at'])
+        return released
+
     def confirm_delivery(self, confirmed_by=None):
         """Confirmer la réception de la commande"""
         if self.status != 'shipped':
