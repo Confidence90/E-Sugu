@@ -1,0 +1,447 @@
+"""Annonces : CRUD, filtres, pagination et permissions du propriétaire."""
+from rest_framework import viewsets, status, filters
+from rest_framework.permissions import BasePermission, IsAuthenticatedOrReadOnly, IsAuthenticated
+from rest_framework.decorators import action, permission_classes
+from rest_framework.response import Response
+from ..models import Listing, Image
+from commandes.models import Order
+from ..serializers import ListingSerializer, ImageUploadSerializer, ListingCreateSerializer, OrderCreateSerializer
+from categories.models import Category
+from django_filters.rest_framework import DjangoFilterBackend
+from ..filters import ListingFilter
+from rest_framework.pagination import PageNumberPagination
+from notifications.models import Notification
+from django.db import transaction
+import logging
+logger = logging.getLogger(__name__)
+
+
+def get_all_subcategories(category):
+    """
+    Récupère récursivement toutes les sous-catégories d'une catégorie donnée.
+    """
+    subcategories = []
+    for subcat in category.subcategories.all():
+        subcategories.append(subcat)
+        subcategories.extend(get_all_subcategories(subcat))
+    return subcategories
+
+
+class StandardResultsSetPagination(PageNumberPagination):
+    page_size = 40
+    page_size_query_param = 'page_size'
+    max_page_size = 100
+
+
+class IsOwner(BasePermission):
+    def has_object_permission(self, request, view, obj):
+        return obj.user == request.user
+
+
+class ListingViewSet(viewsets.ModelViewSet):
+    queryset = Listing.objects.filter(status='active')
+    serializer_class = ListingSerializer
+    permission_classes = [IsAuthenticatedOrReadOnly]
+    pagination_class = StandardResultsSetPagination
+
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_class = ListingFilter
+    search_fields = ['title', 'description', 'location']
+    ordering_fields = ['price', 'created_at']
+    ordering = ['-created_at'] 
+
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return ListingCreateSerializer
+        return ListingSerializer
+    
+
+    # listings/views.py
+    def get_object(self):
+        """
+        Permet à certaines actions de récupérer n'importe quelle annonce,
+        pas seulement celles avec status='active'.
+        """
+        if self.action in ['update_listing', 'delete_listing', 'restock', 'toggle_status']:
+            return Listing.objects.get(pk=self.kwargs['pk'])
+        return super().get_object()
+
+    
+
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        category_name = self.request.query_params.get('category')
+        my_listings = self.request.query_params.get('my_listings')
+        if my_listings and self.request.user.is_authenticated:
+            return queryset.filter(user=self.request.user)
+        
+        category_name = self.request.query_params.get('category')
+        if category_name:
+            try:
+                category = Category.objects.get(name=category_name)
+
+                # Fonction récursive pour récupérer toutes les sous-catégories
+                def get_all_subcategories(cat):
+                    subs = cat.subcategories.all()
+                    all_subs = list(subs)
+                    for sub in subs:
+                        all_subs.extend(get_all_subcategories(sub))
+                    return all_subs
+
+                # Inclure la catégorie et toutes ses sous-catégories
+                all_categories = [category] + get_all_subcategories(category)
+
+                # On filtre par leurs noms
+                category_names = [cat.name for cat in all_categories]
+                queryset = queryset.filter(category__name__in=category_names)
+
+            except Category.DoesNotExist:
+                queryset = queryset.none()
+
+        if self.action == 'featured':
+            return queryset.filter(is_featured=True).order_by('?')
+
+        return queryset
+
+    def get_permissions(self):
+        if self.action in ['create', 'update', 'partial_update', 'destroy', 'upload_image']:
+            return [IsAuthenticated()]
+        elif self.action in ['mark_as_sold', 'deactivate', 'restock']:
+            return [IsAuthenticated(), IsOwner()]
+        return super().get_permissions()
+
+    @action(detail=True, methods=['post'], url_path='images')
+    def upload_image(self, request, pk=None):
+        listing = self.get_object()
+        serializer = ImageUploadSerializer(data=request.data)
+        if serializer.is_valid():
+            Image.objects.create(listing=listing, image=serializer.validated_data['image'])
+            return Response({'message': 'Image ajoutée'}, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated, IsOwner])
+    def mark_as_sold(self, request, pk=None):
+        listing = self.get_object()
+        listing.mark_as_sold()
+        return Response({'message': 'Annonce marquée comme vendue.'}, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated, IsOwner])
+    def deactivate(self, request, pk=None):
+        listing = self.get_object()
+        listing.deactivate()
+        return Response({'message': 'Annonce désactivée (expirée).'}, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['get'])
+    def featured(self, request):
+        queryset = self.get_queryset().filter(is_featured=True).order_by('?')
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+    @action(detail=True, methods=['get'])
+    def details(self, request, pk=None):
+        listing = self.get_object()
+        serializer = self.get_serializer(listing)
+        return Response(serializer.data)
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def create_order(self, request, pk=None):
+        listing = self.get_object()
+        if listing.user == request.user:
+            return Response({'error': "Vous ne pouvez pas acheter votre propre annonce."}, status=status.HTTP_400_BAD_REQUEST)
+        serializer = OrderCreateSerializer(data=request.data)
+        if serializer.is_valid():
+            try:
+                with transaction.atomic():
+                    order = Order.objects.create(
+                        listing=listing,
+                        buyer=request.user,
+                        **serializer.validated_data
+                    )
+                    if order.confirmed:
+                        Notification.objects.create(
+                            user=listing.user,
+                            type = 'order',
+                            content=f'Nouvelle commande pour "{listing.title}" - Quantité: {order.quantity}')
+                        if listing.is_out_of_stock:
+                            # 🔥 NOTIFICATION d'épuisement de stock
+                            Notification.objects.create(
+                                user=listing.user,
+                                type='listing',
+                                content=f'Votre produit "{listing.title}" est maintenant épuisé.'
+                            )
+                        
+                        return Response({
+                            'message': 'Commande créée avec succès',
+                            'order_id': order.id
+                        }, status=status.HTTP_201_CREATED)
+                    else:
+                        return Response({
+                            'error': 'Quantité non disponible'
+                        }, status=status.HTTP_400_BAD_REQUEST)
+                        
+            except Exception as e:
+                return Response(
+                    {'error': str(e)},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+        
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    def restock(self, request, pk=None):
+        """Réapprovisionner le produit (pour le vendeur)"""
+        listing = self.get_object()
+        
+        # Vérifier que l'utilisateur est le vendeur
+        if listing.user != request.user:
+            return Response(
+                {'error': 'Vous ne pouvez modifier que vos propres annonces.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        new_quantity = request.data.get('quantity')
+        if not new_quantity or not isinstance(new_quantity, int) or new_quantity <= 0:
+            return Response(
+                {'error': 'Quantité invalide'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+        # Vérifier si le produit était épuisé avant le réapprovisionnement
+        was_out_of_stock = listing.is_out_of_stock
+        listing.restock(new_quantity)
+        
+        # 🔥 NOTIFICATION si le produit était épuisé et est maintenant disponible
+        #if listing.status == 'active' and listing.available_quantity > 0:
+        #    Notification.objects.create(
+        #        user=listing.user,
+        #        type='listing',
+         #       content=f'Votre produit "{listing.title}" est maintenant disponible en stock.'
+        #    )
+        if was_out_of_stock and listing.available_quantity > 0:
+            listing.send_restock_notification()
+        
+        serializer = self.get_serializer(listing)
+        return Response(serializer.data)
+    def create(self, request, *args, **kwargs):
+        print("🔍 CREATE action appelée")
+        print(f"👤 Utilisateur: {request.user}")
+        print(f"🔐 Authentifié: {request.user.is_authenticated}")
+        print(f"📦 Données: {request.data}")
+        if not request.user.can_create_listing():
+            return Response(
+                {
+                    'error': 'Accès refusé. Seuls les vendeurs vérifiés peuvent publier des annonces.',
+                    'solution': 'Complétez votre profil vendeur et attendez la validation.'
+                },
+                status=status.HTTP_403_FORBIDDEN
+            )
+        return super().create(request, *args, **kwargs)
+    
+    @action(detail=True, methods=['put', 'patch'], url_path='update',
+            permission_classes=[IsAuthenticated, IsOwner])
+    def update_listing(self, request, pk=None):
+        """
+        Mettre à jour une annonce (PUT pour remplacement complet, PATCH pour partiel)
+        """
+        listing = self.get_object()
+        
+        # Vérifier que le vendeur peut modifier cette annonce
+        if listing.user != request.user:
+            return Response(
+                {'error': 'Vous ne pouvez modifier que vos propres annonces.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Utiliser le serializer approprié
+        serializer = ListingCreateSerializer(
+            listing,
+            data=request.data,
+            partial=request.method == 'PATCH',
+            context={'request': request}
+        )
+        
+        if serializer.is_valid():
+            updated_listing = serializer.save()
+            
+            # Gérer les nouvelles images si présentes
+            if 'images' in request.data and request.data['images']:
+                # Supprimer les anciennes images ? (optionnel)
+                # listing.images.all().delete()
+                
+                # Ajouter les nouvelles images
+                for image in request.data.getlist('images'):
+                    Image.objects.create(listing=updated_listing, image=image)
+            
+            return Response({
+                'message': 'Annonce mise à jour avec succès',
+                'listing': ListingSerializer(updated_listing).data
+            }, status=status.HTTP_200_OK)
+        
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @action(detail=True, methods=['delete'], 
+            permission_classes=[IsAuthenticated, IsOwner])
+    def delete_listing(self, request, pk=None):
+        """
+        Supprimer une annonce
+        """
+        listing = self.get_object()
+        
+        # Vérifier que le vendeur peut supprimer cette annonce
+        if listing.user != request.user:
+            return Response(
+                {'error': 'Vous ne pouvez supprimer que vos propres annonces.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        # Vérifier s'il y a des commandes en cours
+        pending_orders = listing.orders.filter(
+            status__in=['pending', 'confirmed', 'shipped']
+        ).exists()
+        
+        if pending_orders:
+            return Response({
+                'error': 'Impossible de supprimer cette annonce car elle a des commandes en cours.',
+                'solution': 'Désactivez l\'annonce plutôt que de la supprimer.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Sauvegarder le titre pour le message de confirmation
+        title = listing.title
+        
+        # Supprimer l'annonce
+        listing.delete()
+        
+        return Response({
+            'message': f'Annonce "{title}" supprimée avec succès',
+            'success': True
+        }, status=status.HTTP_200_OK)
+
+    @action(detail=False, methods=['post'], 
+            permission_classes=[IsAuthenticated])
+    def bulk_delete(self, request):
+        """
+        Supprimer plusieurs annonces en masse
+        """
+        listing_ids = request.data.get('listing_ids', [])
+        
+        if not listing_ids:
+            return Response({
+                'error': 'Aucune annonce sélectionnée'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        # Filtrer uniquement les annonces de l'utilisateur
+        listings = Listing.objects.filter(
+            id__in=listing_ids,
+            user=request.user
+        )
+        
+        # Vérifier les commandes en cours
+        for listing in listings:
+            if listing.orders.filter(
+                status__in=['pending', 'confirmed', 'shipped']
+            ).exists():
+                return Response({
+                    'error': f'L\'annonce "{listing.title}" a des commandes en cours et ne peut pas être supprimée.'
+                }, status=status.HTTP_400_BAD_REQUEST)
+        
+        count = listings.count()
+        listings.delete()
+        
+        return Response({
+            'message': f'{count} annonce(s) supprimée(s) avec succès',
+            'count': count
+        }, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['post'], 
+            permission_classes=[IsAuthenticated, IsOwner])
+    def toggle_status(self, request, pk=None):
+        """
+        Activer/Désactiver une annonce
+        """
+        listing = self.get_object()
+        
+        if listing.user != request.user:
+            return Response(
+                {'error': 'Action non autorisée'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        new_status = request.data.get('status')
+        
+        if new_status not in ['active', 'expired']:
+            return Response({
+                'error': 'Statut invalide. Utilisez "active" ou "expired".'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        listing.status = new_status
+        listing.save()
+        
+        return Response({
+            'message': f'Annonce {"activée" if new_status == "active" else "désactivée"} avec succès',
+            'status': listing.status,
+            'listing': ListingSerializer(listing).data
+        }, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=['delete'], 
+            permission_classes=[IsAuthenticated, IsOwner])
+    def delete_image(self, request, pk=None):
+        """
+        Supprimer une image spécifique d'une annonce
+        """
+        listing = self.get_object()
+        
+        if listing.user != request.user:
+            return Response(
+                {'error': 'Action non autorisée'},
+                status=status.HTTP_403_FORBIDDEN
+            )
+        
+        image_id = request.data.get('image_id')
+        
+        if not image_id:
+            return Response({
+                'error': 'ID de l\'image requis'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        
+        try:
+            image = listing.images.get(id=image_id)
+            image.delete()
+            
+            return Response({
+                'message': 'Image supprimée avec succès',
+                'listing': ListingSerializer(listing).data
+            }, status=status.HTTP_200_OK)
+            
+        except Image.DoesNotExist:
+            return Response({
+                'error': 'Image non trouvée'
+            }, status=status.HTTP_404_NOT_FOUND)
+
+    @action(detail=False, methods=['get'], 
+            permission_classes=[IsAuthenticated])
+    def my_listings(self, request):
+        """
+        Récupérer toutes les annonces du vendeur connecté
+        """
+        queryset = Listing.objects.filter(user=request.user)
+        
+        # Filtres optionnels
+        status_filter = request.query_params.get('status')
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+        
+        # Tri
+        order_by = request.query_params.get('order_by', '-created_at')
+        if order_by.lstrip('-') in ['title', 'price', 'created_at', 'status', 'views_count']:
+            queryset = queryset.order_by(order_by)
+        
+        # Pagination
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+        
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
