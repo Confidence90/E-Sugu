@@ -3,6 +3,8 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from ..models import Order
+from .admin_order_actions import apply_admin_status
+from django.db import transaction as db_transaction
 from payments.models import Transaction  # Import the Transaction model
 from notifications.models import Notification  # Import the Notification model
 from rest_framework.decorators import api_view, permission_classes
@@ -218,6 +220,9 @@ def vendor_orders_debug(request):
     return Response(debug_data)
 
 
+SELLER_ALLOWED_STATUSES = {'confirmed', 'ready_to_ship', 'shipped', 'cancelled'}
+
+
 class VendorOrderStatusUpdateView(APIView):
     """Mettre à jour le statut d'une commande pour le vendeur"""
     permission_classes = [IsAuthenticated]
@@ -245,10 +250,29 @@ class VendorOrderStatusUpdateView(APIView):
                     status=status.HTTP_404_NOT_FOUND
                 )
             
-            # Mettre à jour le statut
-            order.status = new_status
-            order.save()
-            
+            if new_status == 'delivered':
+                return Response(
+                    {'error': "La livraison est confirmée par l'acheteur, pas par le vendeur."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            if new_status not in SELLER_ALLOWED_STATUSES:
+                return Response(
+                    {'error': f"Statut non autorisé pour un vendeur : « {new_status} »."},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            previous_status = order.status
+            with db_transaction.atomic():
+                error = apply_admin_status(order, new_status, user)
+            if error:
+                return Response({'error': error}, status=status.HTTP_400_BAD_REQUEST)
+            if order.status == previous_status:
+                return Response({
+                    'order_id': order.id,
+                    'order_number': order.order_number,
+                    'status': order.status,
+                    'updated_at': order.updated_at
+                }, status=status.HTTP_200_OK)
+
             # Créer une notification pour l'acheteur
             from notifications.models import Notification
             Notification.objects.create(

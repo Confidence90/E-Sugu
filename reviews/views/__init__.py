@@ -17,6 +17,7 @@ from .platform import (  # noqa: F401
 )
 from .seller import (  # noqa: F401
     SellerReviewsView,
+    SellerReviewsExportView,
     SellerListingReviewsView,
     SellerPositiveReviewsView,
     SellerPendingReplyView,
@@ -48,6 +49,7 @@ __all__ = [
     'PlatformReviewsView',
     'debug_platform_info',
     'SellerReviewsView',
+    'SellerReviewsExportView',
     'SellerListingReviewsView',
     'SellerAverageRatingView',
     'SellerPositiveReviewsView',

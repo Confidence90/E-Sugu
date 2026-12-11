@@ -11,6 +11,7 @@ urlpatterns = [
     path('listing/<int:listing_id>/', ListingReviewView.as_view(), name='listing-review'),
 
     path('seller/', SellerReviewsView.as_view(), name='seller-reviews'),
+    path('seller/export/', SellerReviewsExportView.as_view(), name='seller-reviews-export'),
     path('seller/listing/<int:listing_id>/', SellerListingReviewsView.as_view(), name='seller-listing-reviews'),
 
     path('seller/average-rating/', SellerAverageRatingView.as_view(), name='seller-average-rating'),

@@ -154,6 +154,7 @@ def check_vendor_status(request):
         'vendor_profile_completed': getattr(user.vendor_profile, 'is_completed', False) if hasattr(user, 'vendor_profile') else False,
         'requires_kyc': requires_kyc,
         'verification_status': getattr(user.vendor_profile, 'verification_status', None) if hasattr(user, 'vendor_profile') else None,
+        'vendor_status': getattr(user.vendor_profile, 'status', None) if hasattr(user, 'vendor_profile') else None,
         'kyc_score': getattr(user.vendor_profile, 'kyc_confidence_score', 0) if hasattr(user, 'vendor_profile') else 0,
     })
 

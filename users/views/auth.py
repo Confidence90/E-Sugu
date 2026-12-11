@@ -343,7 +343,7 @@ class LogoutView(GenericAPIView):
 
     def post(self, request):
             # 🔥 CORRECTION: Ajouter un log pour voir qui appelle logout
-            logger.info(f"🚨 LOGOUT APPELÉ pour {request.user.email} - Headers: {dict(request.headers)}")
+            logger.info("Déconnexion demandée pour %s", request.user.email)
             
             # 🔥 CORRECTION: Vérifier si c'est un appel depuis Google login
             referer = request.headers.get('Referer', '')

@@ -155,3 +155,54 @@ def test_kyc_approval_sums_confidence_score(admin_client, settings, tmp_path):
     record.refresh_from_db()
     assert record.status == 'approved'
     assert record.confidence_score == 50
+
+
+def _seller_client(order):
+    client = APIClient()
+    client.force_authenticate(order.items.first().listing.user)
+    return client
+
+
+def test_seller_cannot_mark_order_delivered():
+    order = OrderFactory(listing=ListingFactory())
+    order.confirm_order()
+    res = _seller_client(order).patch(
+        f'/api/commandes/vendor/orders/{order.id}/update-status/', {'status': 'delivered'}, format='json')
+    assert res.status_code == 400
+    order.refresh_from_db()
+    assert order.status == 'confirmed'
+
+
+def test_seller_ships_confirmed_order():
+    order = OrderFactory(listing=ListingFactory())
+    order.confirm_order()
+    res = _seller_client(order).patch(
+        f'/api/commandes/vendor/orders/{order.id}/update-status/', {'status': 'shipped'}, format='json')
+    assert res.status_code == 200, res.content
+    order.refresh_from_db()
+    assert order.status == 'shipped'
+
+
+def test_vendor_check_status_exposes_shop_status():
+    from users.models import VendorProfile
+
+    seller = UserFactory(role='seller')
+    VendorProfile.objects.get_or_create(user=seller, defaults={'shop_name': 'Boutique'})
+    client = APIClient()
+    client.force_authenticate(seller)
+    res = client.get('/api/users/vendor/check-status/')
+    assert res.status_code == 200
+    assert res.json()['vendor_status'] == 'pending'
+
+
+def test_seller_reviews_export_only_own_reviews():
+    seller, other = UserFactory(), UserFactory()
+    buyer = UserFactory()
+    Review.objects.create(reviewer=buyer, reviewed=seller, rating=5, comment='Parfait', review_type='seller')
+    Review.objects.create(reviewer=buyer, reviewed=other, rating=1, comment='Autre vendeur', review_type='seller')
+    client = APIClient()
+    client.force_authenticate(seller)
+    res = client.get('/api/reviews/seller/export/')
+    assert res.status_code == 200
+    rows = list(csv.reader(io.StringIO(res.content.decode())))
+    assert len(rows) == 2 and rows[1][4] == 'Parfait'

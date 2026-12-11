@@ -468,6 +468,28 @@ class AdminUserReviewsView(APIView):
         })
 
 
+def reviews_csv_response(reviews, prefix='avis'):
+    """Réponse CSV téléchargeable pour une liste d'avis."""
+    response = HttpResponse(content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{prefix}_{timezone.now():%Y%m%d_%H%M%S}.csv"'
+    writer = csv.writer(response)
+    writer.writerow(['ID', 'Date', 'Type', 'Note', 'Commentaire', 'Auteur', 'Destinataire', 'Annonce', 'Achat vérifié', 'Réponse vendeur'])
+    for review in reviews:
+        writer.writerow([
+            review.id,
+            review.created_at.strftime('%Y-%m-%d %H:%M'),
+            review.get_review_type_display(),
+            review.rating,
+            review.comment,
+            review.reviewer.email,
+            review.reviewed.email,
+            review.listing.title if review.listing else '',
+            'oui' if review.is_verified_purchase else 'non',
+            review.seller_reply or '',
+        ])
+    return response
+
+
 class AdminReviewsExportView(APIView):
     """Export CSV des avis (mêmes filtres que la liste admin)."""
     permission_classes = [IsAuthenticated]
@@ -479,21 +501,4 @@ class AdminReviewsExportView(APIView):
             Review.objects.select_related('reviewer', 'reviewed', 'listing').order_by('-created_at'),
             request.query_params,
         )
-        response = HttpResponse(content_type='text/csv; charset=utf-8')
-        response['Content-Disposition'] = f'attachment; filename="avis_{timezone.now():%Y%m%d_%H%M%S}.csv"'
-        writer = csv.writer(response)
-        writer.writerow(['ID', 'Date', 'Type', 'Note', 'Commentaire', 'Auteur', 'Destinataire', 'Annonce', 'Achat vérifié', 'Réponse vendeur'])
-        for review in reviews:
-            writer.writerow([
-                review.id,
-                review.created_at.strftime('%Y-%m-%d %H:%M'),
-                review.get_review_type_display(),
-                review.rating,
-                review.comment,
-                review.reviewer.email,
-                review.reviewed.email,
-                review.listing.title if review.listing else '',
-                'oui' if review.is_verified_purchase else 'non',
-                review.seller_reply or '',
-            ])
-        return response
+        return reviews_csv_response(reviews)

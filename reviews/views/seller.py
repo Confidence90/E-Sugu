@@ -497,3 +497,18 @@ class SellerNegativeReviewsView(APIView):
             },
             'reviews': SellerReviewSerializer(negative_reviews, many=True, context={'request': request}).data
         })
+
+
+class SellerReviewsExportView(APIView):
+    """Export CSV des avis reçus par le vendeur connecté."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .admin_reviews import reviews_csv_response
+
+        reviews = (
+            Review.objects.filter(reviewed=request.user)
+            .select_related('reviewer', 'reviewed', 'listing')
+            .order_by('-created_at')
+        )
+        return reviews_csv_response(reviews, prefix='mes_avis')
