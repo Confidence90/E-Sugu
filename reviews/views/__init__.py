@@ -32,6 +32,7 @@ from .admin_reviews import (  # noqa: F401
     AdminAllReviewsView,
     AdminReviewModerationView,
     AdminUserReviewsView,
+    AdminReviewsExportView,
 )
 from .platform_analytics import (  # noqa: F401
     AdminPlatformAnalyticsView,
@@ -59,4 +60,5 @@ __all__ = [
     'AdminReviewModerationView',
     'AdminPlatformAnalyticsView',
     'AdminUserReviewsView',
+    'AdminReviewsExportView',
 ]

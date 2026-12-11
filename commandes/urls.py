@@ -35,6 +35,8 @@ urlpatterns = [
     path('stats/admin/products/', admin_product_analysis, name='admin-product-analysis'),
     path('stats/admin/alerts/', admin_alerts, name='admin-alerts'),
     path('admin/all/', admin_all_orders, name='admin-all-orders'),
+    path('admin/all/<int:pk>/', admin_order_detail, name='admin-order-detail'),
+    path('admin/bulk-action/', admin_bulk_order_action, name='admin-bulk-order-action'),
     # Statistiques en temps réel (optionnel - si vous voulez WebSocket)
     path('comprehensive/dashboard', admin_comprehensive_dashboard, name='admin-realtime-stats'),
     path('recent/', admin_recent_orders, name='admin-recent-orders'),

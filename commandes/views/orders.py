@@ -192,7 +192,8 @@ class ExportOrdersView(APIView):
             date_to = request.GET.get('date_to')
             
             # Filtrer les commandes
-            orders = Order.objects.filter(user=request.user)
+            # L'administrateur exporte toutes les commandes, les autres leurs propres achats.
+            orders = Order.objects.all() if request.user.is_staff else Order.objects.filter(user=request.user)
             if status:
                 orders = orders.filter(status=status)
             if date_from:
