@@ -3,6 +3,7 @@ from rest_framework import permissions
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from ..models import Order
+from .. import analytics
 from rest_framework.decorators import api_view, permission_classes
 from django.utils import timezone
 from django.db import models
@@ -72,12 +73,7 @@ class OrderStatsView(APIView):
             
             # Top vendeurs
             
-            top_vendors = Order.objects.values(
-                'listing__user__email'
-            ).annotate(
-                order_count=Count('id'),
-                total_revenue=Sum('total_price')
-            ).order_by('-total_revenue')[:5]
+            top_vendors = analytics.top_vendors(Order.objects.all(), limit=5)
             
             response_data['admin_stats'] = {
                 'recent_orders': recent_orders,
@@ -117,14 +113,9 @@ class AdminOrderStatsView(APIView):
         # 🔥 Statistiques supplémentaires pour admin
         # Commandes par vendeur
        
-        vendor_stats = Order.objects.values(
-            'listing__user__email', 
-            'listing__user__first_name',
-            'listing__user__last_name'
-        ).annotate(
-            order_count=models.Count('id'),
-            total_revenue=models.Sum('total_price')
-        ).order_by('-total_revenue')[:10]
+        vendor_stats = analytics.top_vendors(
+            orders, fields=('listing__user__email', 'listing__user__first_name', 'listing__user__last_name')
+        )
         
         # Commandes par période (7 derniers jours)
         from datetime import timedelta
@@ -150,7 +141,7 @@ class AdminOrderStatsView(APIView):
                 'average_order_value': float(total_revenue / orders.count()) if orders.count() > 0 else 0,
                 'top_vendors': list(vendor_stats),
                 'pending_orders': orders.filter(status='pending').count(),
-                'completed_orders': orders.filter(status='completed').count(),
+                'completed_orders': orders.completed().count(),
                 'cancelled_orders': orders.filter(status='cancelled').count(),
             }
         })
@@ -184,7 +175,7 @@ class UserOrderStatsView(APIView):
         # Statistiques spécifiques acheteur
         if user.is_seller or hasattr(user, 'vendor_profile'):
             # Si c'est aussi un vendeur, ajouter ses ventes
-            vendor_orders = Order.objects.filter(listing__user=user)
+            vendor_orders = Order.objects.for_seller(user)
             vendor_revenue = vendor_orders.aggregate(total=Sum('total_price'))['total'] or 0
             
             return Response({
@@ -254,25 +245,12 @@ class AdminDashboardStatsView(APIView):
             })
         
         # Top vendeurs
-        top_vendors = Order.objects.values(
-            'listing__user__email',
-            'listing__user__first_name',
-            'listing__user__last_name'
-        ).annotate(
-            total_orders=Count('id'),
-            total_revenue=Sum('total_price'),
-            avg_order_value=Avg('total_price')
-        ).order_by('-total_revenue')[:10]
-        
+        top_vendors = analytics.top_vendors(
+            orders, fields=('listing__user__email', 'listing__user__first_name', 'listing__user__last_name')
+        )
+
         # Top produits
-        top_products = Order.objects.values(
-            'listing__title',
-            'listing__category__name'
-        ).annotate(
-            times_ordered=Count('id'),
-            total_quantity=Sum('quantity'),
-            total_revenue=Sum('total_price')
-        ).order_by('-total_revenue')[:10]
+        top_products = analytics.top_products(orders, fields=('listing__title', 'listing__category__name'))
         
         # Métriques de performance
         avg_order_value = float(total_revenue / total_orders) if total_orders > 0 else 0
@@ -283,9 +261,9 @@ class AdminDashboardStatsView(APIView):
             top_vendors_list.append({
                 'email': vendor['listing__user__email'],
                 'name': f"{vendor['listing__user__first_name'] or ''} {vendor['listing__user__last_name'] or ''}".strip(),
-                'total_orders': vendor['total_orders'],
+                'total_orders': vendor['order_count'],
                 'total_revenue': float(vendor['total_revenue'] or 0),
-                'avg_order_value': float(vendor['avg_order_value'] or 0)
+                'avg_order_value': float(vendor['total_revenue'] or 0) / vendor['order_count'] if vendor['order_count'] else 0
             })
         
         top_products_list = []

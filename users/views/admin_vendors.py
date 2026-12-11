@@ -3,7 +3,8 @@ from rest_framework.decorators import api_view, permission_classes
 from django.utils import timezone
 from rest_framework.permissions import IsAdminUser
 from datetime import timedelta
-from commandes.models import Order
+from commandes.models import Order, OrderItem
+from commandes import analytics
 from listings.models import Listing
 from reviews.models import Review
 from django.db.models import Sum, Count, Avg, Q
@@ -72,19 +73,20 @@ def admin_vendors_list(request):
     # Chiffre d'affaires - CORRECTION: Spécifier DecimalField pour Sum
     from django.db.models import F, ExpressionWrapper, FloatField
     
-    revenue_subquery = Order.objects.filter(
+    # Calculés sur les lignes de commande du vendeur (une commande peut contenir plusieurs vendeurs).
+    revenue_subquery = OrderItem.objects.filter(
         listing__user=OuterRef('pk'),
-        status='completed'
+        order__status__in=Order.COMPLETED_STATUSES
     ).values('listing__user').annotate(
-        total=Sum('total_price')
+        total=Sum(analytics.LINE_TOTAL)
     ).values('total')[:1]
     
-    # Nombre de ventes
-    sales_count_subquery = Order.objects.filter(
+    # Nombre de ventes (commandes distinctes)
+    sales_count_subquery = OrderItem.objects.filter(
         listing__user=OuterRef('pk'),
-        status='completed'
+        order__status__in=Order.COMPLETED_STATUSES
     ).values('listing__user').annotate(
-        count=Count('id')
+        count=Count('order', distinct=True)
     ).values('count')[:1]
     
     # Note moyenne - CORRECTION: Spécifier FloatField pour Avg
@@ -232,11 +234,9 @@ def admin_vendors_stats(request):
     
     # Chiffre d'affaires total (30 derniers jours)
     thirty_days_ago = timezone.now() - timedelta(days=30)
-    total_revenue = Order.objects.filter(
-        listing__user__in=sellers,
-        status='completed',
-        created_at__gte=thirty_days_ago
-    ).aggregate(total=Sum('total_price'))['total'] or 0
+    total_revenue = analytics.items_of(
+        Order.objects.completed().filter(created_at__gte=thirty_days_ago)
+    ).filter(listing__user__in=sellers).aggregate(total=Sum(analytics.LINE_TOTAL))['total'] or 0
     
     # Note moyenne
     avg_rating = Review.objects.filter(

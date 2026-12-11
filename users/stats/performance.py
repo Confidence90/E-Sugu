@@ -5,9 +5,8 @@ from django.db.models import Avg, Count, Sum
 from django.utils import timezone
 
 from reviews.models import Review
-from transactions.models import Transaction
 
-from .common import COMPLETED, vendor_listings, vendor_orders
+from .common import COMPLETED, PAID, vendor_listings, vendor_orders, vendor_payments
 
 
 def comparison_periods(today):
@@ -35,7 +34,7 @@ def build_performance_report(user, today=None):
         'sales_performance': sales_performance(orders, periods, today),
         'product_performance': product_performance(user),
         'customer_metrics': customer_metrics(user, orders),
-        'financial_metrics': financial_metrics(orders, periods, today),
+        'financial_metrics': financial_metrics(user, periods, today),
     }
 
 
@@ -86,12 +85,14 @@ def customer_metrics(user, orders):
     }
 
 
-def financial_metrics(orders, periods, today):
+def financial_metrics(user, periods, today):
     data = {}
     for name, start in periods.items():
-        totals = Transaction.objects.filter(
-            order__in=orders, created_at__range=[start, period_end(name, start, today)], status='success'
-        ).aggregate(gross=Sum('amount'), net=Sum('net_amount'), commission=Sum('commission'))
+        totals = (
+            vendor_payments(user)
+            .filter(created_at__range=[start, period_end(name, start, today)], status__in=PAID)
+            .aggregate(gross=Sum('total_amount'), net=Sum('net_amount'), commission=Sum('commission'))
+        )
         gross, net = totals['gross'] or 0, totals['net'] or 0
         data[name] = {
             'gross_revenue': gross,

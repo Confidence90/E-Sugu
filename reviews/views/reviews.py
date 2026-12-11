@@ -31,10 +31,8 @@ class ReviewView(generics.ListCreateAPIView):
             if request.data.get('order_id'):
                 # Vérifier si l'utilisateur a effectué un achat
                 from commandes.models import Order
-                order = Order.objects.filter(
-                    buyer=request.user,
-                    listing__user=review.reviewed,
-                    status='completed'
+                order = Order.objects.for_seller(review.reviewed).completed().filter(
+                    user=request.user
                 ).first()
                 if order:
                     review.is_verified_purchase = True
@@ -155,11 +153,11 @@ class UserReviewsView(APIView):
         
         # Vérifier s'il y a eu une transaction entre les deux utilisateurs
         from commandes.models import Order
-        has_transaction = Order.objects.filter(
-            Q(buyer=current_user, listing__user=target_user) |
-            Q(buyer=target_user, listing__user=current_user),
-            status='completed'
-        ).exists()
+        completed = Order.objects.completed()
+        has_transaction = (
+            completed.for_seller(target_user).filter(user=current_user).exists()
+            or completed.for_seller(current_user).filter(user=target_user).exists()
+        )
         
         return has_transaction
 
@@ -268,10 +266,9 @@ class ListingReviewView(APIView):
             )
 
         # Vérifier achat confirmé
-        has_bought = Order.objects.filter(
-            buyer=request.user,
-            listing=listing,
-            status__in=Order.COMPLETED_STATUSES
+        has_bought = Order.objects.completed().filter(
+            user=request.user,
+            items__listing=listing
         ).exists()
 
         if not has_bought:

@@ -587,7 +587,7 @@ def notify_admins_vendor_upgrade(user, vendor_profile):
 Un acheteur souhaite devenir vendeur sur la plateforme :
 
 📝 Informations :
-- Nom : {user.get_full_name}
+- Nom : {user.get_full_name()}
 - Email : {user.email}
 - Téléphone : {user.phone_full}
 - Boutique souhaitée : {vendor_profile.shop_name}

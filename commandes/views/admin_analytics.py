@@ -2,6 +2,7 @@
 from rest_framework import permissions
 from rest_framework.response import Response
 from ..models import Order
+from .. import analytics
 from listings.models import Listing
 from rest_framework.decorators import api_view, permission_classes
 from django.utils import timezone
@@ -186,7 +187,8 @@ def admin_product_analysis(request):
     from listings.models import Listing
     
     # Produits les plus vendus avec plus de détails
-    top_products = Order.objects.values(
+    items = analytics.items_of(Order.objects.all())
+    top_products = items.values(
         'listing__id',
         'listing__title',
         'listing__category__name',
@@ -194,20 +196,20 @@ def admin_product_analysis(request):
         'listing__user__email'
     ).annotate(
         total_quantity=Sum('quantity'),
-        total_orders=Count('id', distinct=True),
-        total_revenue=Sum('total_price'),
-        unique_customers=Count('user', distinct=True)
+        total_orders=Count('order', distinct=True),
+        total_revenue=Sum(analytics.LINE_TOTAL),
+        unique_customers=Count('order__user', distinct=True)
     ).order_by('-total_revenue')[:20]
     
     # Analyse des catégories
-    category_analysis = Order.objects.values(
+    category_analysis = items.values(
         'listing__category__name'
     ).annotate(
         product_count=Count('listing__id', distinct=True),
-        order_count=Count('id'),
+        order_count=Count('order', distinct=True),
         total_quantity=Sum('quantity'),
-        total_revenue=Sum('total_price'),
-        avg_order_value=Avg('total_price')
+        total_revenue=Sum(analytics.LINE_TOTAL),
+        avg_order_value=Avg(analytics.LINE_TOTAL)
     ).order_by('-total_revenue')
     
     # ✅ CORRECTION : Utilisez les champs qui existent réellement
@@ -352,7 +354,7 @@ def admin_alerts(request):
         role='seller',
         listings__isnull=False
     ).annotate(
-        recent_orders=Count('listings__orders', filter=Q(listings__orders__created_at__gte=timezone.now() - timedelta(days=30)))
+        recent_orders=Count('listings__orderitem__order', distinct=True, filter=Q(listings__orderitem__order__created_at__gte=timezone.now() - timedelta(days=30)))
     ).filter(recent_orders=0).count()
     
     if inactive_vendors > 0:

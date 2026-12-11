@@ -124,7 +124,6 @@ class Transaction(models.Model):
                 # Créer la commande
                 order = Order.objects.create(
                     user=self.user, 
-                    listing=self.listing, 
                     quantity=self.quantity,  
                     total_price=self.total_amount,
                     status='confirmed',  # Commande confirmée après paiemen     # 🔥 AJOUTER user aussi si nécessaire
@@ -186,7 +185,6 @@ def create_order_fallback(self):
         order = Order.objects.create(
            
             user=self.user,
-            listing=self.listing,
             quantity=self.quantity,
             total_price=self.total_amount,
             status='confirmed',

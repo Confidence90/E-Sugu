@@ -633,7 +633,7 @@ class AdminVendorKYCSerializer(serializers.ModelSerializer):
         return {
             'id': obj.user.id,
             'email': obj.user.email,
-            'full_name': obj.user.get_full_name,
+            'full_name': obj.user.get_full_name(),
             'phone': obj.user.phone_full,
             'is_active': obj.user.is_active,
             'is_seller_pending': obj.user.is_seller_pending

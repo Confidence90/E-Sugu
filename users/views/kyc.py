@@ -23,15 +23,18 @@ logger = logging.getLogger(__name__)
 class AdminVendorKYCView(APIView):
     permission_classes = [IsAdminUser]
 
-    def get(self, request):
+    def get(self, request, vendor_id=None):
         """
-        Liste complète des KYC (pending / approved / rejected)
+        Liste complète des KYC (pending / approved / rejected),
+        ou ceux d'un seul vendeur via /admin/vendors/kyc/<vendor_id>/.
         """
         status_filter = request.GET.get('status')  # pending / approved / rejected / None
 
         qs = VendorKYCRecord.objects.select_related(
             'vendor', 'vendor_profile'
         )
+        if vendor_id is not None:
+            qs = qs.filter(vendor_id=vendor_id)
 
         if status_filter:
             qs = qs.filter(status=status_filter)
@@ -43,8 +46,13 @@ class AdminVendorKYCView(APIView):
             "kyc_records": serializer.data
         })
     
-    def post(self, request, vendor_id):
+    def post(self, request, vendor_id=None):
         """Valider ou rejeter le KYC d'un vendeur"""
+        if vendor_id is None:
+            return Response(
+                {'error': 'Utilisez /admin/vendors/kyc/<vendor_id>/ pour valider ou rejeter un KYC'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
         try:
             vendor = User.objects.get(id=vendor_id, role='seller')
             
@@ -272,7 +280,7 @@ def admin_kyc_dashboard(request):
     for vendor in recent_kyc_submissions:
         recent_data.append({
             'id': vendor.id,
-            'name': vendor.get_full_name,
+            'name': vendor.get_full_name(),
             'shop_name': vendor.vendor_profile.shop_name,
             'submitted_at': vendor.vendor_profile.kyc_submitted_at,
             'kyc_score': vendor.vendor_profile.kyc_confidence_score,
@@ -400,10 +408,7 @@ def admin_vendor_kyc_detail(request, vendor_id):
         from commandes.models import Order
         
         total_products = Listing.objects.filter(user=vendor_profile.user).count()
-        total_orders = Order.objects.filter(
-            listing__user=vendor_profile.user,
-            status='completed'
-        ).count()
+        total_orders = Order.objects.for_seller(vendor_profile.user).completed().count()
         
         response_data['vendor_stats'] = {
             'total_products': total_products,

@@ -117,9 +117,8 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self):
         return f"{self.username or self.email}"
-    @property
     def get_full_name(self):
-        return f"{self.first_name} {self.last_name}"
+        return f"{self.first_name} {self.last_name}".strip()
 
     
     def save(self, *args, **kwargs):
@@ -260,7 +259,7 @@ class OneTimePassword(models.Model):
         return (timezone.now() - self.created_at).total_seconds() < 300
 
     def __str__(self):
-        return f"{self.user.get_full_name} - code"
+        return f"{self.user.get_full_name()} - code"
 
 # models.py - Ajoutez cette classe
 # Dans models.py - Ajoutez cette classe après le modèle User

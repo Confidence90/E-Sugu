@@ -1,11 +1,27 @@
 """Listes de commandes pour l'administrateur et confirmation de commandes."""
 from rest_framework import permissions, status
 from rest_framework.response import Response
-from ..models import Order
+from ..models import Order, OrderItem
+from .. import analytics
 from rest_framework.decorators import api_view, permission_classes
 from django.utils import timezone
 from datetime import timedelta
-from django.db.models import Count, Sum, Avg, Q
+from django.db.models import Count, Sum, Avg, Q, Prefetch
+
+
+# Les annonces sont portées par les lignes de commande (OrderItem).
+ITEMS_PREFETCH = Prefetch('items', queryset=OrderItem.objects.select_related('listing__user', 'listing__category'))
+
+ORDERING_FIELDS = {'created_at', 'updated_at', 'total_price', 'quantity', 'status', 'order_number'}
+
+
+def _safe_ordering(value, default='-created_at'):
+    """N'accepte que des champs de tri connus (évite une erreur 500 sur un paramètre invalide)."""
+    return value if value and value.lstrip('-') in ORDERING_FIELDS else default
+
+
+def _distinct(orders):
+    return Order.objects.filter(id__in=orders.values('id')).select_related('user').prefetch_related(ITEMS_PREFETCH, 'transactions')
 
 
 # Ajoutez cette vue à votre views.py
@@ -24,11 +40,7 @@ def admin_all_orders(request):
     page_size = int(request.GET.get('page_size', 20))
     
     # Construire le queryset
-    orders = Order.objects.all().select_related(
-        'user', 
-        'listing__user', 
-        'listing__category'
-    ).prefetch_related('items', 'transactions')
+    orders = Order.objects.all().select_related('user').prefetch_related(ITEMS_PREFETCH, 'transactions')
     
     # Appliquer les filtres
     if status and status != 'all':
@@ -40,7 +52,7 @@ def admin_all_orders(request):
             Q(user__email__icontains=search) |
             Q(user__first_name__icontains=search) |
             Q(user__last_name__icontains=search) |
-            Q(listing__title__icontains=search)
+            Q(items__listing__title__icontains=search)
         )
     
     if date_from:
@@ -49,8 +61,11 @@ def admin_all_orders(request):
     if date_to:
         orders = orders.filter(created_at__lte=date_to)
     
+    # Les filtres sur les articles peuvent dupliquer les commandes : on repart des ids.
+    orders = _distinct(orders)
+
     # Ordonner
-    orders = orders.order_by(ordering)
+    orders = orders.order_by(_safe_ordering(ordering))
     
     # Pagination
     total_count = orders.count()
@@ -61,6 +76,7 @@ def admin_all_orders(request):
     # Préparer les données
     orders_data = []
     for order in paginated_orders:
+        listing = order.first_listing()
         # Trouver la transaction associée
         transaction = None
         if hasattr(order, 'transactions') and order.transactions.exists():
@@ -82,16 +98,16 @@ def admin_all_orders(request):
                 'phone': getattr(order.user, 'phone', '')
             },
             'listing': {
-                'id': order.listing.id if order.listing else None,
-                'title': order.listing.title if order.listing else 'Produit supprimé',
-                'price': float(order.listing.price) if order.listing else 0,
+                'id': listing.id if listing else None,
+                'title': listing.title if listing else 'Produit supprimé',
+                'price': float(listing.price) if listing else 0,
                 'user': {
-                    'id': order.listing.user.id if order.listing else None,
-                    'email': order.listing.user.email if order.listing else '',
-                    'first_name': order.listing.user.first_name if order.listing else '',
-                    'last_name': order.listing.user.last_name if order.listing else ''
+                    'id': listing.user.id if listing else None,
+                    'email': listing.user.email if listing else '',
+                    'first_name': listing.user.first_name if listing else '',
+                    'last_name': listing.user.last_name if listing else ''
                 },
-                'category': order.listing.category.name if order.listing and order.listing.category else None
+                'category': listing.category.name if listing and listing.category else None
             },
             'status': order.status,
             'total_price': float(order.total_price),
@@ -112,6 +128,7 @@ def admin_all_orders(request):
         'previous': f'{request.build_absolute_uri(request.path)}?page={page - 1}' if page > 1 else None,
         'results': orders_data
     })
+
 
 
 @api_view(['GET'])
@@ -144,21 +161,14 @@ def admin_recent_orders(request):
     orders = Order.objects.filter(
         created_at__gte=start_date,
         created_at__lte=end_date
-    ).select_related(
-        'user', 
-        'listing__user', 
-        'listing__category'
-    ).prefetch_related(
-        'items', 
-        'transactions'
-    )
+    ).select_related('user').prefetch_related(ITEMS_PREFETCH, 'transactions')
     
     # Appliquer les filtres
     if status and status != 'all':
         orders = orders.filter(status=status)
     
     if seller_email:
-        orders = orders.filter(listing__user__email__icontains=seller_email)
+        orders = orders.filter(items__listing__user__email__icontains=seller_email)
     
     if buyer_email:
         orders = orders.filter(user__email__icontains=buyer_email)
@@ -170,7 +180,7 @@ def admin_recent_orders(request):
         orders = orders.filter(total_price__lte=max_amount)
     
     if category:
-        orders = orders.filter(listing__category__name__icontains=category)
+        orders = orders.filter(items__listing__category__name__icontains=category)
     
     if search:
         orders = orders.filter(
@@ -178,8 +188,8 @@ def admin_recent_orders(request):
             Q(user__email__icontains=search) |
             Q(user__first_name__icontains=search) |
             Q(user__last_name__icontains=search) |
-            Q(listing__title__icontains=search) |
-            Q(listing__description__icontains=search) |
+            Q(items__listing__title__icontains=search) |
+            Q(items__listing__description__icontains=search) |
             Q(shipping_country__icontains=search) |
             Q(shipping_method__icontains=search)
         )
@@ -194,7 +204,8 @@ def admin_recent_orders(request):
         'quantity_low': 'quantity'
     }
     
-    order_field = order_by_mapping.get(ordering, ordering)
+    orders = _distinct(orders)
+    order_field = _safe_ordering(order_by_mapping.get(ordering, ordering))
     orders = orders.order_by(order_field)
     
     # Statistiques avant pagination
@@ -203,21 +214,17 @@ def admin_recent_orders(request):
     avg_order_value = orders.aggregate(avg=Avg('total_price'))['avg'] or 0
     
     # Distribution par statut
-    status_distribution = orders.values('status').annotate(
+    status_distribution = orders.order_by().values('status').annotate(
         count=Count('id'),
         revenue=Sum('total_price')
     )
     
     # Top vendeurs récents
-    top_vendors = orders.values(
-        'listing__user__email',
-        'listing__user__first_name',
-        'listing__user__last_name'
-    ).annotate(
-        order_count=Count('id'),
-        total_revenue=Sum('total_price'),
-        avg_order_value=Avg('total_price')
-    ).order_by('-total_revenue')[:5]
+    top_vendors = analytics.top_vendors(
+        orders,
+        fields=('listing__user__email', 'listing__user__first_name', 'listing__user__last_name'),
+        limit=5,
+    )
     
     # Pagination
     start = (page - 1) * page_size
@@ -227,6 +234,7 @@ def admin_recent_orders(request):
     # Préparer les données de réponse
     orders_data = []
     for order in paginated_orders:
+        listing = order.first_listing()
         # Récupérer la transaction
         transaction = None
         if hasattr(order, 'transactions') and order.transactions.exists():
@@ -266,18 +274,18 @@ def admin_recent_orders(request):
                 'location': getattr(order.user, 'location', '')
             },
             'seller': {
-                'id': order.listing.user.id if order.listing else None,
-                'email': order.listing.user.email if order.listing else '',
-                'first_name': order.listing.user.first_name if order.listing else '',
-                'last_name': order.listing.user.last_name if order.listing else '',
-                'phone': getattr(order.listing.user, 'phone', '') if order.listing else ''
+                'id': listing.user.id if listing else None,
+                'email': listing.user.email if listing else '',
+                'first_name': listing.user.first_name if listing else '',
+                'last_name': listing.user.last_name if listing else '',
+                'phone': getattr(listing.user, 'phone', '') if listing else ''
             },
             'listing': {
-                'id': order.listing.id if order.listing else None,
-                'title': order.listing.title if order.listing else 'Produit supprimé',
-                'price': float(order.listing.price) if order.listing else 0,
-                'category': order.listing.category.name if order.listing and order.listing.category else None,
-                'image_url': order.listing.get_first_image_url() if order.listing and hasattr(order.listing, 'get_first_image_url') else None
+                'id': listing.id if listing else None,
+                'title': listing.title if listing else 'Produit supprimé',
+                'price': float(listing.price) if listing else 0,
+                'category': listing.category.name if listing and listing.category else None,
+                'image_url': listing.get_first_image_url() if listing and hasattr(listing, 'get_first_image_url') else None
             },
             'status': order.status,
             'status_display': order.get_status_display(),
@@ -330,7 +338,7 @@ def admin_recent_orders(request):
                 'name': f"{vendor['listing__user__first_name'] or ''} {vendor['listing__user__last_name'] or ''}".strip(),
                 'order_count': vendor['order_count'],
                 'total_revenue': float(vendor['total_revenue'] or 0),
-                'avg_order_value': float(vendor['avg_order_value'] or 0)
+                'avg_order_value': float(vendor['total_revenue'] or 0) / vendor['order_count'] if vendor['order_count'] else 0
             }
             for vendor in top_vendors
         ]
@@ -389,13 +397,11 @@ def admin_dashboard_recent_orders(request):
     orders = Order.objects.filter(
         created_at__gte=start_date,
         created_at__lte=end_date
-    ).select_related(
-        'user', 
-        'listing__user'
-    ).order_by('-created_at')[:limit]
+    ).select_related('user').prefetch_related(ITEMS_PREFETCH).order_by('-created_at')[:limit]
     
     orders_data = []
     for order in orders:
+        listing = order.first_listing()
         orders_data.append({
             'id': order.id,
             'order_number': order.order_number,
@@ -403,7 +409,7 @@ def admin_dashboard_recent_orders(request):
                 'email': order.user.email,
                 'name': f"{order.user.first_name or ''} {order.user.last_name or ''}".strip()
             },
-            'listing_title': order.listing.title if order.listing else 'Produit supprimé',
+            'listing_title': listing.title if listing else 'Produit supprimé',
             'total_price': float(order.total_price),
             'quantity': order.quantity,
             'status': order.status,
@@ -443,17 +449,18 @@ def admin_urgent_orders(request):
     urgent_orders = Order.objects.filter(
         Q(status='pending', created_at__lte=urgent_cutoff) |
         Q(status='confirmed', is_packaged=False, created_at__lte=timezone.now() - timedelta(days=1))
-    ).select_related('user', 'listing__user').order_by('created_at')
+    ).select_related('user').prefetch_related(ITEMS_PREFETCH).order_by('created_at')
     
     orders_data = []
     for order in urgent_orders:
+        listing = order.first_listing()
         urgency_level = 'high' if order.status == 'pending' and order.created_at <= urgent_cutoff else 'medium'
         
         orders_data.append({
             'id': order.id,
             'order_number': order.order_number,
             'buyer_email': order.user.email,
-            'listing_title': order.listing.title if order.listing else 'Produit supprimé',
+            'listing_title': listing.title if listing else 'Produit supprimé',
             'status': order.status,
             'total_price': float(order.total_price),
             'created_at': order.created_at.isoformat(),
@@ -497,7 +504,7 @@ def admin_delivery_alerts(request):
         status='shipped',
         shipped_at__lte=five_days_ago,
         delivery_confirmed_at__isnull=True
-    ).select_related('user', 'listing__user')
+    ).select_related('user').prefetch_related(ITEMS_PREFETCH)
     
     # Commandes qui seront auto-confirmées dans les 24h
     tomorrow = timezone.now() + timedelta(days=1)
@@ -515,7 +522,7 @@ def admin_delivery_alerts(request):
                 'order_id': o.id,
                 'order_number': o.order_number,
                 'buyer_email': o.user.email,
-                'seller_email': o.listing.user.email if o.listing else None,
+                'seller_email': (o.first_listing().user.email if o.first_listing() else None),
                 'shipped_at': o.shipped_at,
                 'days_ago': (timezone.now() - o.shipped_at).days
             }

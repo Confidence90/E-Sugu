@@ -1,10 +1,26 @@
 # commandes/models.py
+import uuid
 from django.db import models
 from users.models import User
 from listings.models import Listing
 from django.utils import timezone 
 from datetime import timedelta
 from payments.services.stripe_service import StripeService
+
+
+class OrderQuerySet(models.QuerySet):
+    def for_seller(self, user):
+        """Commandes contenant au moins une annonce du vendeur.
+
+        Une commande est reliée aux annonces par ses lignes (OrderItem). La sous-requête
+        évite de dupliquer une commande contenant plusieurs annonces du même vendeur.
+        """
+        return self.filter(id__in=OrderItem.objects.filter(listing__user=user).values('order_id'))
+
+    def completed(self):
+        return self.filter(status__in=Order.COMPLETED_STATUSES)
+
+
 class Order(models.Model):
     STATUS_CHOICES = [
         ('pending', 'En attente'),
@@ -40,23 +56,55 @@ class Order(models.Model):
     held_at = models.DateTimeField('Mis en attente', null=True, blank=True)
     released_at = models.DateTimeField('Libéré', null=True, blank=True)
 
+    objects = OrderQuerySet.as_manager()
+
+    # Statuts d'une transaction de paiement (payments.Transaction) dont le stock a été décompté.
+    PAID_TRANSACTION_STATUSES = ['held', 'completed', 'released', 'transferred']
+
     class Meta:
         verbose_name = 'Commande'
         verbose_name_plural = 'Commandes'
         ordering = ['-created_at']
 
     def __str__(self):
-        return f"Commande #{self.id} - {self.listing.title}"
+        return f"Commande #{self.order_number or self.id}"
+
+    # Une commande contient plusieurs lignes (OrderItem), chacune liée à une annonce.
+    def _items_with_listing(self):
+        # Réutilise les lignes préchargées (prefetch_related('items')) si disponibles.
+        if 'items' in getattr(self, '_prefetched_objects_cache', {}):
+            return list(self.items.all())
+        return list(self.items.select_related('listing__user'))
+
+    def listings(self):
+        return [item.listing for item in self._items_with_listing() if item.listing]
+
+    def sellers(self):
+        """Vendeurs concernés par la commande (sans doublon)."""
+        sellers = {}
+        for listing in self.listings():
+            sellers.setdefault(listing.user_id, listing.user)
+        return list(sellers.values())
+
+    def first_listing(self):
+        items = self._items_with_listing()
+        return items[0].listing if items else None
 
     
     def save(self, *args, **kwargs):
         # Calcul automatique du prix total
         if not self.total_price and self.pk:
             self.total_price = sum(item.subtotal() for item in self.items.all())
+        # order_number est unique : on en génère un s'il n'est pas fourni (sinon deux commandes "" entrent en conflit).
+        if not self.order_number:
+            self.order_number = f"ORD-{timezone.now().strftime('%y%m%d%H%M%S')}-{uuid.uuid4().hex[:6].upper()}"
         super().save(*args, **kwargs)
     def confirm_order(self):
-        """Confirmer la commande et mettre à jour les stocks"""
-        if self.status == 'pending' and self.listing.mark_as_sold(self.quantity):
+        """Confirmer une commande en attente.
+
+        Le stock est décompté au paiement (payments), il n'est donc pas modifié ici.
+        """
+        if self.status == 'pending':
             self.status = 'confirmed'
             self.save()
             return True
@@ -68,20 +116,23 @@ class Order(models.Model):
     def cancel_order(self):
         """Annuler la commande et restocker"""
         if self.status in ['pending', 'confirmed']:
-            # Restocker la quantité
-            self.listing.quantity_sold = max(0, self.listing.quantity_sold - self.quantity)
-            self.listing.update_status_based_on_quantity()
-            self.listing.save()
-            
+            # Le stock n'est décompté qu'au paiement (Listing.mark_as_sold, une fois par
+            # transaction payée) : on ne restocke donc que les quantités réellement payées.
+            paid = self.transactions.filter(status__in=self.PAID_TRANSACTION_STATUSES).select_related('listing')
+            for transaction in paid:
+                if transaction.listing:
+                    listing = transaction.listing
+                    listing.quantity_sold = max(0, listing.quantity_sold - transaction.quantity)
+                    listing.update_status_based_on_quantity()
+
             self.status = 'cancelled'
             self.save()
             return True
         return False
     def payment_method(self):
-        """Récupère le payment_method depuis la transaction associée"""
-        if hasattr(self, 'transaction'):
-            return self.transaction.payment_method
-        return None
+        """Moyen de paiement, lu sur la première transaction de paiement de la commande."""
+        transaction = self.transactions.exclude(payment_method__isnull=True).first()
+        return transaction.payment_method if transaction else None
 
     def pending_since(self):
         """Nombre de jours en attente"""

@@ -12,6 +12,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.conf import settings
 from django.shortcuts import redirect
+from django.http import JsonResponse
 from allauth.socialaccount.providers.oauth2.views import OAuth2CallbackView
 from allauth.socialaccount.providers.apple.views import AppleOAuth2Adapter
 from allauth.socialaccount.providers.oauth2.client import OAuth2Error
@@ -299,7 +300,8 @@ class CustomGoogleCallbackView(OAuth2CallbackView):
             return response
         except Exception as e:
             logger.error("Error in CustomGoogleCallbackView: %s", str(e))
-            return Response({'error': f'Erreur lors du callback: {str(e)}'}, status=status.HTTP_400_BAD_REQUEST)
+            # Vue Django (pas DRF) : une Response DRF ne peut pas être rendue ici.
+            return JsonResponse({'error': f'Erreur lors du callback: {str(e)}'}, status=400)
 
 
 # users/views.py - AJOUTEZ cette vue
@@ -494,7 +496,7 @@ class FacebookLoginView(APIView):
                     "email": user.email,
                     "first_name": user.first_name,
                     "last_name": user.last_name,
-                    "full_name": user.get_full_name,
+                    "full_name": user.get_full_name(),
                     "is_new_user": created,
                     "message": "Connexion Facebook réussie",
                 },

@@ -1,23 +1,29 @@
 """Requêtes et calculs partagés par les différents rapports vendeur."""
 from datetime import timedelta
 
-from commandes.models import Order, OrderItem
+from commandes.models import Order
 from listings.models import Listing, ListingView
+from payments.models import Transaction
 
 # Statuts considérés comme une vente réalisée (définis sur le modèle Order).
 COMPLETED = Order.COMPLETED_STATUSES
 PERIOD_DAYS = 30
 
+# Cycle d'un paiement (payments.Transaction) : pending -> held (payé, en séquestre)
+# -> released / transferred (versé au vendeur).
+PAID = ['held', 'completed', 'released', 'transferred']
+PAID_OUT = ['completed', 'released', 'transferred']
+ON_HOLD = ['held']
+
 
 def vendor_orders(user):
-    """Commandes contenant au moins une annonce du vendeur.
+    """Commandes contenant au moins une annonce du vendeur."""
+    return Order.objects.for_seller(user)
 
-    Une commande est reliée aux annonces via ses lignes (OrderItem) : on passe par
-    une sous-requête pour ne pas dupliquer une commande qui contient plusieurs
-    annonces du même vendeur (les sommes resteraient sinon faussées).
-    """
-    order_ids = OrderItem.objects.filter(listing__user=user).values('order_id')
-    return Order.objects.filter(id__in=order_ids)
+
+def vendor_payments(user):
+    """Paiements reçus par le vendeur (une transaction par annonce vendue)."""
+    return Transaction.objects.filter(seller=user)
 
 
 def vendor_listings(user):

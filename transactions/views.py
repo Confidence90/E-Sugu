@@ -1,4 +1,5 @@
 import stripe
+from decimal import Decimal
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -23,7 +24,14 @@ class PaymentView(APIView):
                 description='Charge for order #' + str(order_id)
             )
             transaction = Transaction.objects.create(order=order, stripe_transaction_id=charge.id, amount=order.total_price, status='success')
-            revenue = Revenue.objects.create(transaction=transaction, seller=order.listing.user, amount=order.total_price * 0.9)  # 10% commission
+            # Une commande peut contenir plusieurs vendeurs : un revenu par vendeur, sur ses propres lignes.
+            seller_totals = {}
+            for item in order.items.select_related('listing__user'):
+                if item.listing:
+                    seller = item.listing.user
+                    seller_totals[seller] = seller_totals.get(seller, Decimal('0')) + item.subtotal()
+            for seller, total in seller_totals.items():
+                Revenue.objects.create(transaction=transaction, seller=seller, amount=total * Decimal('0.9'))  # 10% commission
             order.status = 'completed'
             order.save()
             return Response({'message': 'Payment successful'}, status=status.HTTP_200_OK)

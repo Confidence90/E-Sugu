@@ -8,15 +8,18 @@ from django.utils import timezone
 from listings.models import ListingView
 from reviews.models import Review
 from reviews.serializers import ReviewSerializer
-from transactions.models import Revenue, Transaction
 
 from .common import (
     COMPLETED,
+    ON_HOLD,
+    PAID,
+    PAID_OUT,
     PERIOD_DAYS,
     empty_visitor_stats,
     percentage_change,
     vendor_listings,
     vendor_orders,
+    vendor_payments,
     visitor_stats,
 )
 
@@ -79,7 +82,7 @@ def build_vendor_dashboard(user):
             'average_delivery_time': average_delivery_days(orders),
             'customer_satisfaction': average_rating,
         },
-        'wallet': wallet(user, orders),
+        'wallet': wallet(user),
         'charts': {
             'revenue_trend': daily_trend(completed, PERIOD_DAYS, today, revenue=True),
             'sales_trend': daily_trend(completed, PERIOD_DAYS, today, revenue=False),
@@ -133,16 +136,18 @@ def average_delivery_days(orders):
     return round(sum(days) / len(days), 1) if days else 0
 
 
-def wallet(user, orders):
-    transactions = Transaction.objects.filter(order__in=orders)
+def wallet(user):
+    """Argent du vendeur : versé, en séquestre, total net gagné et commissions prélevées."""
+    payments = vendor_payments(user)
+
+    def total(statuses, field):
+        return payments.filter(status__in=statuses).aggregate(total=Sum(field))['total'] or 0
+
     return {
-        'available_balance': transactions.filter(status='success').aggregate(total=Sum('net_amount'))['total'] or 0,
-        'pending_payouts': orders.filter(status__in=COMPLETED)
-        .exclude(transaction__status='success')
-        .aggregate(total=Sum('total_price'))['total']
-        or 0,
-        'total_earnings': Revenue.objects.filter(seller=user).aggregate(total=Sum('amount'))['total'] or 0,
-        'commission_paid': transactions.aggregate(total=Sum('commission'))['total'] or 0,
+        'available_balance': total(PAID_OUT, 'net_amount'),
+        'pending_payouts': total(ON_HOLD, 'net_amount'),
+        'total_earnings': total(PAID, 'net_amount'),
+        'commission_paid': total(PAID, 'commission'),
     }
 
 

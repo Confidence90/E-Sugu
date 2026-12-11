@@ -70,7 +70,7 @@ class DeliveryConfirmationStatusView(APIView):
             order = Order.objects.get(id=order_id)
             
             # Vérifier l'accès
-            if order.user != request.user and order.listing.user != request.user and not request.user.is_staff:
+            if order.user != request.user and request.user not in order.sellers() and not request.user.is_staff:
                 return Response(
                     {'error': 'Accès non autorisé'},
                     status=status.HTTP_403_FORBIDDEN

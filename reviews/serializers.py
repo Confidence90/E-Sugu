@@ -115,7 +115,7 @@ class SellerReviewSerializer(serializers.ModelSerializer):
         """Retourne uniquement les informations publiques de l'acheteur"""
         return {
             'id': obj.reviewer.id,
-            'full_name': obj.reviewer.get_full_name,
+            'full_name': obj.reviewer.get_full_name(),
             'first_name': obj.reviewer.first_name,
             'last_name': obj.reviewer.last_name,
             'location_display': obj.reviewer.location if obj.reviewer.location else 'Non spécifié',
@@ -128,7 +128,7 @@ class SellerReviewSerializer(serializers.ModelSerializer):
         """Détails complets pour le vendeur (lui-même)"""
         return {
             'id': obj.reviewed.id,
-            'full_name': obj.reviewed.get_full_name,
+            'full_name': obj.reviewed.get_full_name(),
             'first_name': obj.reviewed.first_name,
             'last_name': obj.reviewed.last_name,
             'email': obj.reviewed.email,

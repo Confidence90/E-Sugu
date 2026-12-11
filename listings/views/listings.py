@@ -4,7 +4,7 @@ from rest_framework.permissions import BasePermission, IsAuthenticatedOrReadOnly
 from rest_framework.decorators import action, permission_classes
 from rest_framework.response import Response
 from ..models import Listing, Image
-from commandes.models import Order
+from commandes.models import Order, OrderItem
 from ..serializers import ListingSerializer, ImageUploadSerializer, ListingCreateSerializer, OrderCreateSerializer
 from categories.models import Category
 from django_filters.rest_framework import DjangoFilterBackend
@@ -151,43 +151,36 @@ class ListingViewSet(viewsets.ModelViewSet):
         listing = self.get_object()
         if listing.user == request.user:
             return Response({'error': "Vous ne pouvez pas acheter votre propre annonce."}, status=status.HTTP_400_BAD_REQUEST)
-        serializer = OrderCreateSerializer(data=request.data)
+        serializer = OrderCreateSerializer(data=request.data, context={'listing': listing})
         if serializer.is_valid():
+            data = serializer.validated_data
             try:
                 with transaction.atomic():
+                    # Une commande porte ses annonces via des lignes OrderItem.
+                    # Le stock est décompté au paiement (app payments), pas ici.
                     order = Order.objects.create(
-                        listing=listing,
-                        buyer=request.user,
-                        **serializer.validated_data
+                        user=request.user,
+                        status='pending',
+                        quantity=data['quantity'],
+                        shipping_address=data['shipping_address'],
+                        customer_notes=data['customer_notes'],
                     )
-                    if order.confirmed:
-                        Notification.objects.create(
-                            user=listing.user,
-                            type = 'order',
-                            content=f'Nouvelle commande pour "{listing.title}" - Quantité: {order.quantity}')
-                        if listing.is_out_of_stock:
-                            # 🔥 NOTIFICATION d'épuisement de stock
-                            Notification.objects.create(
-                                user=listing.user,
-                                type='listing',
-                                content=f'Votre produit "{listing.title}" est maintenant épuisé.'
-                            )
-                        
-                        return Response({
-                            'message': 'Commande créée avec succès',
-                            'order_id': order.id
-                        }, status=status.HTTP_201_CREATED)
-                    else:
-                        return Response({
-                            'error': 'Quantité non disponible'
-                        }, status=status.HTTP_400_BAD_REQUEST)
-                        
+                    OrderItem.objects.create(order=order, listing=listing, quantity=data['quantity'], price=listing.price)
+                    order.update_total()
+                    Notification.objects.create(
+                        user=listing.user,
+                        type='order',
+                        content=f'Nouvelle commande pour "{listing.title}" - Quantité: {data["quantity"]}')
             except Exception as e:
-                return Response(
-                    {'error': str(e)},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-        
+                logger.error(f"Erreur création commande pour l'annonce {listing.id}: {e}", exc_info=True)
+                return Response({'error': 'Erreur lors de la création de la commande'}, status=status.HTTP_400_BAD_REQUEST)
+
+            return Response({
+                'message': 'Commande créée avec succès',
+                'order_id': order.id,
+                'order_number': order.order_number,
+            }, status=status.HTTP_201_CREATED)
+
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])

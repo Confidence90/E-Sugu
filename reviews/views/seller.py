@@ -208,7 +208,7 @@ class SellerAverageRatingView(APIView):
         return Response({
             'seller': {
                 'id': request.user.id,
-                'shop_name': getattr(request.user.vendor_profile, 'shop_name', request.user.get_full_name),
+                'shop_name': getattr(request.user.vendor_profile, 'shop_name', request.user.get_full_name()),
                 'avatar': request.user.avatar.url if request.user.avatar else None
             },
             'average_rating': {
@@ -301,7 +301,7 @@ class SellerPositiveReviewsView(APIView):
         return Response({
             'seller': {
                 'id': request.user.id,
-                'shop_name': getattr(request.user.vendor_profile, 'shop_name', request.user.get_full_name)
+                'shop_name': getattr(request.user.vendor_profile, 'shop_name', request.user.get_full_name())
             },
             'stats': {
                 'total_positive_reviews': stats['total_positive'] or 0,
@@ -448,7 +448,7 @@ class SellerPendingReplyView(APIView):
         return Response({
             'seller': {
                 'id': request.user.id,
-                'shop_name': getattr(request.user.vendor_profile, 'shop_name', request.user.get_full_name),
+                'shop_name': getattr(request.user.vendor_profile, 'shop_name', request.user.get_full_name()),
                 'response_rate': self._calculate_response_rate(request.user)
             },
             'stats': {
@@ -651,3 +651,37 @@ class SellerReviewAnalyticsView(APIView):
             'monthly_trends': list(monthly_trends),
             'improvement_areas': self._get_improvement_suggestions(reviews)
         })
+
+    def _get_improvement_suggestions(self, reviews):
+        """Pistes d'amélioration déduites des avis produits du vendeur."""
+        total = reviews.count()
+        if not total:
+            return []
+
+        suggestions = []
+        negative = reviews.filter(rating__lte=2).count()
+        unanswered = reviews.filter(Q(seller_reply__isnull=True) | Q(seller_reply='')).count()
+        avg_rating = reviews.aggregate(avg=Avg('rating'))['avg'] or 0
+
+        if negative / total >= 0.2:
+            suggestions.append({
+                'area': 'product_quality',
+                'title': 'Avis négatifs fréquents',
+                'description': f"{round(negative / total * 100)}% des avis ont une note de 2 étoiles ou moins.",
+                'priority': 'high',
+            })
+        if unanswered / total >= 0.5:
+            suggestions.append({
+                'area': 'responsiveness',
+                'title': 'Répondre davantage aux avis',
+                'description': f"{unanswered} avis sur {total} n'ont pas encore de réponse.",
+                'priority': 'medium',
+            })
+        if avg_rating < 4:
+            suggestions.append({
+                'area': 'customer_satisfaction',
+                'title': 'Améliorer la satisfaction client',
+                'description': f"Note moyenne de {round(avg_rating, 1)}/5 sur vos produits.",
+                'priority': 'medium' if avg_rating >= 3 else 'high',
+            })
+        return suggestions

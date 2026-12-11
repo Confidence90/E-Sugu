@@ -168,7 +168,7 @@ class VendorRegisterView(APIView):
 Un nouveau vendeur s'est inscrit sur la plateforme :
 
 📝 Informations :
-- Nom : {vendor.get_full_name}
+- Nom : {vendor.get_full_name()}
 - Email : {vendor.email}
 - Téléphone : {vendor.phone_full}
 - Boutique : {vendor.vendor_profile.shop_name if hasattr(vendor, 'vendor_profile') else 'Non spécifié'}

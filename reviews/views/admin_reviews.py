@@ -78,7 +78,7 @@ class AdminReviewsDashboardView(APIView):
             for seller in top_sellers:
                 top_sellers_data.append({
                     'id': seller.id,
-                    'shop_name': getattr(seller.vendor_profile, 'shop_name', seller.get_full_name),
+                    'shop_name': getattr(seller.vendor_profile, 'shop_name', seller.get_full_name()),
                     'average_rating': round(seller.avg_rating or 0, 1),
                     'total_reviews': seller.total_reviews or 0,
                     'avatar': seller.avatar.url if seller.avatar else None
@@ -113,7 +113,7 @@ class AdminReviewsDashboardView(APIView):
             'admin': {
                 'id': request.user.id,
                 'email': request.user.email,
-                'name': request.user.get_full_name
+                'name': request.user.get_full_name()
             },
             'global_stats': {
                 'total_reviews': global_stats['total_reviews'] or 0,
@@ -479,7 +479,7 @@ class AdminPlatformAnalyticsView(APIView):
         ).values('month').annotate(
             count=Count('id'),
             avg_rating=Avg('rating')
-        ).order_by('month')[-12:]  # 12 derniers mois
+        ).order_by('-month')[:12]  # 12 derniers mois (l'ORM ne gère pas l'indexation négative)
         
         # Tendances hebdomadaires (8 dernières semaines)
         eight_weeks_ago = timezone.now() - timedelta(weeks=8)
@@ -493,7 +493,7 @@ class AdminPlatformAnalyticsView(APIView):
         ).order_by('week')
         
         return {
-            'monthly': list(monthly),
+            'monthly': list(reversed(monthly)),
             'weekly': list(weekly),
             'current_month': reviews.filter(
                 created_at__month=timezone.now().month,
@@ -523,7 +523,7 @@ class AdminPlatformAnalyticsView(APIView):
         for seller in top_sellers:
             sellers_data.append({
                 'id': seller.id,
-                'name': seller.get_full_name,
+                'name': seller.get_full_name(),
                 'shop_name': getattr(seller.vendor_profile, 'shop_name', ''),
                 'average_rating': round(seller.avg_rating or 0, 1),
                 'total_reviews': seller.total_reviews or 0,
@@ -546,7 +546,7 @@ class AdminPlatformAnalyticsView(APIView):
                 listings_data.append({
                     'id': listing.id,
                     'title': listing.title,
-                    'seller': listing.user.get_full_name,
+                    'seller': listing.user.get_full_name(),
                     'average_rating': round(listing.avg_rating or 0, 1),
                     'review_count': listing.review_count or 0,
                     'price': float(listing.price) if listing.price else 0
@@ -721,10 +721,12 @@ class AdminUserReviewsView(APIView):
         received_stats = received_reviews.aggregate(
             total_received=Count('id'),
             avg_received_rating=Avg('rating'),
-            response_rate=(
-                Count('id', filter=Q(seller_reply__isnull=False)) / Count('id') * 100
-                if Count('id') > 0 else 0
-            )
+            replied=Count('id', filter=Q(seller_reply__isnull=False)),
+        )
+        # Le taux se calcule après l'agrégation (on ne compare pas une expression Count à un entier).
+        received_stats['response_rate'] = (
+            received_stats['replied'] / received_stats['total_received'] * 100
+            if received_stats['total_received'] else 0
         )
         
         # Distribution des notes données
@@ -746,7 +748,7 @@ class AdminUserReviewsView(APIView):
             'user': {
                 'id': user.id,
                 'email': user.email,
-                'full_name': user.get_full_name,
+                'full_name': user.get_full_name(),
                 'is_seller': user.is_seller,
                 'is_active': user.is_active,
                 'created_at': user.created_at

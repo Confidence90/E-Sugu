@@ -87,24 +87,28 @@ class ImageUploadSerializer(serializers.ModelSerializer):
     class Meta:
         model = Image
         fields = ['image']
-class OrderCreateSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Order
-        fields = ['listing', 'quantity', 'shipping_address', 'customer_notes']
+class OrderCreateSerializer(serializers.Serializer):
+    """Commande d'une annonce. L'annonce vient de l'URL (/api/listings/{id}/create_order/)
+    et est passée dans le contexte : context={'listing': listing}."""
+    quantity = serializers.IntegerField(min_value=1, default=1)
+    shipping_address = serializers.CharField(required=False, allow_blank=True, default='')
+    customer_notes = serializers.CharField(required=False, allow_blank=True, default='')
 
     def validate(self, data):
-        listing = data['listing']
+        listing = self.context.get('listing')
+        if listing is None:
+            return data
         quantity = data['quantity']
-        
+
+        if listing.is_out_of_stock:
+            raise serializers.ValidationError({
+                'listing': 'Ce produit est actuellement épuisé.'
+            })
+
         # Vérifier la disponibilité
         if quantity > listing.available_quantity:
             raise serializers.ValidationError({
                 'quantity': f'Quantité demandée non disponible. Stock restant: {listing.available_quantity}'
             })
-        
-        if listing.is_out_of_stock:
-            raise serializers.ValidationError({
-                'listing': 'Ce produit est actuellement épuisé.'
-            })
-            
+
         return data
