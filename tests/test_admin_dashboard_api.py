@@ -132,3 +132,26 @@ def test_reviews_admin_list_filters(admin_client):
     res = admin_client.get('/api/reviews/admin/all/', {'rating': 4, 'search': 'Bien'})
     assert res.status_code == 200
     assert res.data['filters']['rating'] == '4' and res.data['stats']['total'] == 1
+
+
+def test_kyc_approval_sums_confidence_score(admin_client, settings, tmp_path):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    from users.models import VendorKYCRecord, VendorProfile
+
+    settings.MEDIA_ROOT = tmp_path
+    seller = UserFactory(role='seller')
+    profile, _ = VendorProfile.objects.get_or_create(user=seller, defaults={'shop_name': 'Boutique'})
+    image = lambda name: SimpleUploadedFile(name, b'x', content_type='image/png')  # noqa: E731
+    record = VendorKYCRecord.objects.create(
+        vendor=seller, vendor_profile=profile, id_type='passport',
+        id_front_image=image('front.png'), id_back_image=image('back.png'),
+        selfie_with_id=image('selfie.png'),
+    )
+
+    res = admin_client.post(f'/api/users/admin/kyc/{seller.id}/approve/', {}, format='json')
+
+    assert res.status_code == 200, res.content
+    record.refresh_from_db()
+    assert record.status == 'approved'
+    assert record.confidence_score == 50
