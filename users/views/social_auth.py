@@ -323,8 +323,8 @@ class FacebookLoginView(APIView):
         if not facebook_app_id or not facebook_app_secret:
             logger.critical("❌ Configuration Facebook manquante")
             return Response(
-                {"error": "Configuration Facebook manquante"},
-                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                {"error": "La connexion Facebook n'est pas disponible pour le moment."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
         # 3️⃣ Si on a un CODE, l'échanger contre un ACCESS TOKEN
