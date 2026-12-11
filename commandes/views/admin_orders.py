@@ -24,6 +24,66 @@ def _distinct(orders):
     return Order.objects.filter(id__in=orders.values('id')).select_related('user').prefetch_related(ITEMS_PREFETCH, 'transactions')
 
 
+def admin_order_data(order):
+    """Représentation d'une commande pour le tableau de bord admin (liste et détail)."""
+    listing = order.first_listing()
+    # Trouver la transaction associée
+    transaction = None
+    if hasattr(order, 'transactions') and order.transactions.exists():
+        transaction_obj = order.transactions.first()
+        transaction = {
+            'id': transaction_obj.id,
+            'status': transaction_obj.status,
+            'payment_method': getattr(transaction_obj, 'payment_method', getattr(transaction_obj, 'paymenet_method', '')),
+        }
+
+    return {
+        'id': order.id,
+        'order_number': order.order_number,
+        'user': {
+            'id': order.user.id,
+            'email': order.user.email,
+            'first_name': order.user.first_name,
+            'last_name': order.user.last_name,
+            'phone': getattr(order.user, 'phone', '')
+        },
+        'listing': {
+            'id': listing.id if listing else None,
+            'title': listing.title if listing else 'Produit supprimé',
+            'price': float(listing.price) if listing else 0,
+            'user': {
+                'id': listing.user.id if listing else None,
+                'email': listing.user.email if listing else '',
+                'first_name': listing.user.first_name if listing else '',
+                'last_name': listing.user.last_name if listing else ''
+            },
+            'category': listing.category.name if listing and listing.category else None
+        },
+        'status': order.status,
+        'total_price': float(order.total_price),
+        'quantity': order.quantity,
+        'shipping_country': order.shipping_country,
+        'shipping_method': order.shipping_method,
+        'is_packaged': order.is_packaged,
+        'created_at': order.created_at.isoformat() if order.created_at else None,
+        'updated_at': order.updated_at.isoformat() if order.updated_at else None,
+        'customer_notes': order.customer_notes,
+        'shipping_address': order.shipping_address,
+        'transaction': transaction,
+        'items': [
+            {
+                'id': item.id,
+                'listing_id': item.listing_id,
+                'title': item.listing.title if item.listing else 'Produit supprimé',
+                'quantity': item.quantity,
+                'price': float(item.price),
+                'seller_email': item.listing.user.email if item.listing and item.listing.user else '',
+            }
+            for item in order.items.all()
+        ],
+    }
+
+
 # Ajoutez cette vue à votre views.py
 @api_view(['GET'])
 @permission_classes([permissions.IsAdminUser])
@@ -76,51 +136,7 @@ def admin_all_orders(request):
     # Préparer les données
     orders_data = []
     for order in paginated_orders:
-        listing = order.first_listing()
-        # Trouver la transaction associée
-        transaction = None
-        if hasattr(order, 'transactions') and order.transactions.exists():
-            transaction_obj = order.transactions.first()
-            transaction = {
-                'id': transaction_obj.id,
-                'status': transaction_obj.status,
-                'payment_method': getattr(transaction_obj, 'payment_method', getattr(transaction_obj, 'paymenet_method', '')),
-            }
-        
-        orders_data.append({
-            'id': order.id,
-            'order_number': order.order_number,
-            'user': {
-                'id': order.user.id,
-                'email': order.user.email,
-                'first_name': order.user.first_name,
-                'last_name': order.user.last_name,
-                'phone': getattr(order.user, 'phone', '')
-            },
-            'listing': {
-                'id': listing.id if listing else None,
-                'title': listing.title if listing else 'Produit supprimé',
-                'price': float(listing.price) if listing else 0,
-                'user': {
-                    'id': listing.user.id if listing else None,
-                    'email': listing.user.email if listing else '',
-                    'first_name': listing.user.first_name if listing else '',
-                    'last_name': listing.user.last_name if listing else ''
-                },
-                'category': listing.category.name if listing and listing.category else None
-            },
-            'status': order.status,
-            'total_price': float(order.total_price),
-            'quantity': order.quantity,
-            'shipping_country': order.shipping_country,
-            'shipping_method': order.shipping_method,
-            'is_packaged': order.is_packaged,
-            'created_at': order.created_at.isoformat() if order.created_at else None,
-            'updated_at': order.updated_at.isoformat() if order.updated_at else None,
-            'customer_notes': order.customer_notes,
-            'shipping_address': order.shipping_address,
-            'transaction': transaction
-        })
+        orders_data.append(admin_order_data(order))
     
     return Response({
         'count': total_count,

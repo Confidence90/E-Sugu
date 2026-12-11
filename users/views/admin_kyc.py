@@ -230,10 +230,10 @@ def admin_approve_vendor_kyc(request, vendor_id):
         kyc_record.reviewed_at = timezone.now()
         kyc_record.reviewed_by = request.user
         kyc_record.confidence_score = (
-            30 if kyc_record.id_front_image else 0 +
-            20 if kyc_record.id_back_image else 0 +
-            25 if kyc_record.proof_of_address else 0 +
-            25 if kyc_record.business_registration else 0
+            (30 if kyc_record.id_front_image else 0)
+            + (20 if kyc_record.id_back_image else 0)
+            + (25 if kyc_record.proof_of_address else 0)
+            + (25 if kyc_record.business_registration else 0)
         )
         kyc_record.save()
 

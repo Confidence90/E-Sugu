@@ -1,4 +1,9 @@
 # categories/views.py
+import csv
+
+from django.db.models import Count
+from django.http import HttpResponse
+from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.permissions import IsAuthenticated, IsAdminUser, AllowAny
 from .models import Category
@@ -21,9 +26,35 @@ class CategoryViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(subcats, many=True)
         return Response(serializer.data)
 
+    @action(detail=False, methods=['get'], url_path='export')
+    def export(self, request):
+        """Export CSV des catégories (admin). ?type=main|sub pour filtrer."""
+        categories = Category.objects.select_related('parent').order_by('parent__name', 'name')
+        kind = request.query_params.get('type')
+        if kind == 'main':
+            categories = categories.filter(parent__isnull=True)
+        elif kind == 'sub':
+            categories = categories.filter(parent__isnull=False)
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = f'attachment; filename="categories_{timezone.now():%Y%m%d_%H%M%S}.csv"'
+        writer = csv.writer(response)
+        writer.writerow(['ID', 'Nom', 'Catégorie parente', 'Description', 'Annonces', 'Créée le'])
+        for category in categories.annotate(listing_count=Count('listings', distinct=True)):
+            writer.writerow([
+                category.id,
+                category.name,
+                category.parent.name if category.parent else '',
+                category.description or '',
+                category.listing_count,
+                category.created_at.strftime('%Y-%m-%d'),
+            ])
+        return response
+
     def get_permissions(self):
         if self.action in ['list', 'retrieve']:
             return [AllowAny()]
+        elif self.action == 'export':
+            return [IsAuthenticated(), IsAdminUser()]
         elif self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsAuthenticated(), IsAdminUser()]
         return super().get_permissions()

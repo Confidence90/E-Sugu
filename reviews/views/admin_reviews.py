@@ -1,5 +1,8 @@
 """Gestion des avis par l'administrateur : tableau de bord, liste, modération et avis d'un utilisateur."""
+import csv
 from datetime import timedelta
+
+from django.http import HttpResponse
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -175,6 +178,49 @@ class AdminReviewsDashboardView(APIView):
         } 
 
 
+def filter_admin_reviews(reviews, params):
+    """Filtres de la liste admin des avis (aussi utilisés par l'export CSV)."""
+    # Appliquer les filtres
+    review_type = params.get('type')
+    if review_type:
+        reviews = reviews.filter(review_type=review_type)
+
+    rating = params.get('rating')
+    if rating:
+        reviews = reviews.filter(rating=rating)
+
+    verified = params.get('verified')
+    if verified:
+        reviews = reviews.filter(is_verified_purchase=verified.lower() == 'true')
+
+    has_reply = params.get('has_reply')
+    if has_reply:
+        if has_reply.lower() == 'true':
+            reviews = reviews.filter(seller_reply__isnull=False)
+        else:
+            reviews = reviews.filter(seller_reply__isnull=True)
+
+    date_from = params.get('date_from')
+    date_to = params.get('date_to')
+    if date_from:
+        reviews = reviews.filter(created_at__gte=date_from)
+    if date_to:
+        reviews = reviews.filter(created_at__lte=date_to)
+
+    search = params.get('search')
+    if search:
+        reviews = reviews.filter(
+            Q(comment__icontains=search) |
+            Q(reviewer__email__icontains=search) |
+            Q(reviewer__first_name__icontains=search) |
+            Q(reviewer__last_name__icontains=search) |
+            Q(reviewed__email__icontains=search) |
+            Q(reviewed__first_name__icontains=search) |
+            Q(reviewed__last_name__icontains=search)
+        )
+    return reviews
+
+
 class AdminAllReviewsView(APIView):
     """
     Tous les avis pour l'admin avec filtres
@@ -193,45 +239,8 @@ class AdminAllReviewsView(APIView):
         # Récupérer tous les avis avec filtres
         reviews = Review.objects.all().order_by('-created_at')
         
-        # Appliquer les filtres
-        review_type = request.query_params.get('type')
-        if review_type:
-            reviews = reviews.filter(review_type=review_type)
-        
-        rating = request.query_params.get('rating')
-        if rating:
-            reviews = reviews.filter(rating=rating)
-        
-        verified = request.query_params.get('verified')
-        if verified:
-            reviews = reviews.filter(is_verified_purchase=verified.lower() == 'true')
-        
-        has_reply = request.query_params.get('has_reply')
-        if has_reply:
-            if has_reply.lower() == 'true':
-                reviews = reviews.filter(seller_reply__isnull=False)
-            else:
-                reviews = reviews.filter(seller_reply__isnull=True)
-        
-        date_from = request.query_params.get('date_from')
-        date_to = request.query_params.get('date_to')
-        if date_from:
-            reviews = reviews.filter(created_at__gte=date_from)
-        if date_to:
-            reviews = reviews.filter(created_at__lte=date_to)
-        
-        search = request.query_params.get('search')
-        if search:
-            reviews = reviews.filter(
-                Q(comment__icontains=search) |
-                Q(reviewer__email__icontains=search) |
-                Q(reviewer__first_name__icontains=search) |
-                Q(reviewer__last_name__icontains=search) |
-                Q(reviewed__email__icontains=search) |
-                Q(reviewed__first_name__icontains=search) |
-                Q(reviewed__last_name__icontains=search)
-            )
-        
+        reviews = filter_admin_reviews(reviews, request.query_params)
+
         # Pagination
         page = int(request.query_params.get('page', 1))
         page_size = int(request.query_params.get('page_size', 20))
@@ -252,13 +261,10 @@ class AdminAllReviewsView(APIView):
         
         return Response({
             'filters': {
-                'type': review_type,
-                'rating': rating,
-                'verified': verified,
-                'has_reply': has_reply,
-                'date_from': date_from,
-                'date_to': date_to,
-                'search': search
+                key: request.query_params.get(param)
+                for key, param in [('type', 'type'), ('rating', 'rating'), ('verified', 'verified'),
+                                   ('has_reply', 'has_reply'), ('date_from', 'date_from'),
+                                   ('date_to', 'date_to'), ('search', 'search')]
             },
             'stats': {
                 'total': stats['total'] or 0,
@@ -460,3 +466,39 @@ class AdminUserReviewsView(APIView):
                 'reviews': ReviewSerializer(received_reviews, many=True, context={'request': request}).data
             }
         })
+
+
+def reviews_csv_response(reviews, prefix='avis'):
+    """Réponse CSV téléchargeable pour une liste d'avis."""
+    response = HttpResponse(content_type='text/csv; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{prefix}_{timezone.now():%Y%m%d_%H%M%S}.csv"'
+    writer = csv.writer(response)
+    writer.writerow(['ID', 'Date', 'Type', 'Note', 'Commentaire', 'Auteur', 'Destinataire', 'Annonce', 'Achat vérifié', 'Réponse vendeur'])
+    for review in reviews:
+        writer.writerow([
+            review.id,
+            review.created_at.strftime('%Y-%m-%d %H:%M'),
+            review.get_review_type_display(),
+            review.rating,
+            review.comment,
+            review.reviewer.email,
+            review.reviewed.email,
+            review.listing.title if review.listing else '',
+            'oui' if review.is_verified_purchase else 'non',
+            review.seller_reply or '',
+        ])
+    return response
+
+
+class AdminReviewsExportView(APIView):
+    """Export CSV des avis (mêmes filtres que la liste admin)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not request.user.is_staff and not request.user.is_superuser:
+            return Response({'error': 'Accès réservé aux administrateurs'}, status=status.HTTP_403_FORBIDDEN)
+        reviews = filter_admin_reviews(
+            Review.objects.select_related('reviewer', 'reviewed', 'listing').order_by('-created_at'),
+            request.query_params,
+        )
+        return reviews_csv_response(reviews)

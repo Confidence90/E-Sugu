@@ -40,6 +40,10 @@ from .admin_orders import (  # noqa: F401
     admin_delivery_alerts,
     admin_confirm_order,
 )
+from .admin_order_actions import (  # noqa: F401
+    admin_order_detail,
+    admin_bulk_order_action,
+)
 from .invoices import (  # noqa: F401
     InvoiceView,
     InvoiceURLView,
@@ -78,6 +82,8 @@ __all__ = [
     'admin_urgent_orders',
     'admin_delivery_alerts',
     'admin_confirm_order',
+    'admin_order_detail',
+    'admin_bulk_order_action',
     'InvoiceView',
     'InvoiceURLView',
     'ConfirmDeliveryView',
