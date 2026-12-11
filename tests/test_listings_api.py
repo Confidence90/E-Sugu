@@ -21,11 +21,10 @@ def test():
         user=user,
         title="Maison en vedette",
         category=category,  # ← ici on passe un objet Category, pas une string
-        subcategory="villa",
+        condition="new",
         price=150000,
         description="Une superbe villa avec piscine.",
-        is_featured=True,
-        is_published=True
+        is_featured=True
     )
 
     assert listing.title == "Maison en vedette"
@@ -50,15 +49,16 @@ def test_get_featured_listings():
         user=user,
         title="Villa Featured",
         category=category,  # ← idem ici
-        subcategory="villa",
+        condition="new",
         price=250000,
         description="Villa avec vue sur mer",
-        is_featured=True,
-        is_published=True
+        is_featured=True
     )
 
-    response = client.get("/api/listings/featured/?subcategory=villa")
+    response = client.get("/api/listings/listings/featured/")
     assert response.status_code == 200
     data = response.json()
+    if isinstance(data, dict):  # réponse paginée
+        data = data["results"]
     assert isinstance(data, list)
     assert any(item["id"] == listing.id for item in data)

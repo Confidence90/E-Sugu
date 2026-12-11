@@ -1,3 +1,4 @@
+from allauth.socialaccount.providers.google.views import GoogleOAuth2Adapter
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from .views import *
@@ -25,7 +26,7 @@ urlpatterns = [
     path('deactivate-account/', SoftDeleteAccountView.as_view(), name='deactivate-account'),
     path('reactivate-account/', ReactivateAccountView.as_view(), name='reactivate-account'),
     path('google/login/', GoogleLoginView.as_view(), name='google_login'),
-    path('google/callback/', CustomGoogleCallbackView, name='google_callback'),
+    path('google/callback/', CustomGoogleCallbackView.adapter_view(GoogleOAuth2Adapter), name='google_callback'),
     path('facebook/login/', FacebookLoginView.as_view(), name='facebook_login'),
     path('apple/login/', AppleLoginView.as_view(), name='apple_login'),
     path('vendor/profile/', VendorProfileView.as_view(), name='vendor-profile'),

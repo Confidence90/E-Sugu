@@ -36,7 +36,7 @@ class DeliveryConfirmationTest(TestCase):
         """Vérifier que la commande est créée correctement"""
         self.assertEqual(self.order.status, 'shipped')
         self.assertEqual(self.order.user, self.buyer)
-        self.assertEqual(self.order.listing, self.listing)
+        self.assertEqual(self.order.first_listing(), self.listing)
         self.assertEqual(self.order.quantity, 2)
         self.assertEqual(self.order.total_price, 20000)
     
@@ -109,7 +109,7 @@ class DeliveryConfirmationTest(TestCase):
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, 'shipped')
     
-    @patch('commandes.models.Notification.objects.create')
+    @patch('notifications.models.Notification.objects.create')
     def test_notifications_on_confirmation(self, mock_notification):
         """Tester que les notifications sont créées lors de la confirmation"""
         self.order.confirm_delivery()

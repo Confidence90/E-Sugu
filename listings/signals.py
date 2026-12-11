@@ -25,17 +25,17 @@ def check_stock_after_save(sender, instance, **kwargs):
 def check_stock_after_order(sender, instance, created, **kwargs):
     """Vérifier le stock après chaque commande"""
     if created and instance.status == 'confirmed':
-        listing = instance.listing
-        
-        # Vérifier si la commande épuise le stock
-        if listing.available_quantity <= 0:
-            # Envoyer une notification d'épuisement
-            Notification.objects.create(
-                user=listing.user,
-                type='listing',
-                content=f'⚠️ Votre produit "{listing.title}" vient d\'être épuisé après une commande. Stock restant: 0'
-            )
-            
-            # Marquer comme épuisé
-            listing.status = 'out_of_stock'
-            listing.save(update_fields=['status'])
+        # Une commande contient plusieurs lignes : vérifier chaque annonce
+        for listing in instance.listings():
+            # Vérifier si la commande épuise le stock
+            if listing.available_quantity <= 0:
+                # Envoyer une notification d'épuisement
+                Notification.objects.create(
+                    user=listing.user,
+                    type='listing',
+                    content=f'⚠️ Votre produit "{listing.title}" vient d\'être épuisé après une commande. Stock restant: 0'
+                )
+
+                # Marquer comme épuisé
+                listing.status = 'out_of_stock'
+                listing.save(update_fields=['status'])

@@ -18,10 +18,19 @@ REST_AUTH = {
     
 }
 # Security
-SECRET_KEY = config('SECRET_KEY', default='django-insecure-change-me-for-production')
 DEBUG = config('DEBUG', default=False, cast=bool)
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1,192.168.1.145, 192.168.100.57 ', cast=lambda v: [s.strip() for s in v.split(',')])
-ALLOWED_HOSTS = ['*']
+SECRET_KEY = config('SECRET_KEY', default='django-insecure-dev-only' if DEBUG else '')
+if not SECRET_KEY:
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("SECRET_KEY doit être défini (fichier .env ou variable d'environnement) hors mode DEBUG.")
+# En développement tous les hôtes sont acceptés ; en production, lister les domaines dans ALLOWED_HOSTS.
+ALLOWED_HOSTS = config(
+    'ALLOWED_HOSTS',
+    default='*' if DEBUG else 'localhost,127.0.0.1',
+    cast=lambda v: [h.strip() for h in v.split(',') if h.strip()],
+)
+# Adresse du frontend, utilisée dans les liens des e-mails et les redirections.
+FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173').rstrip('/')
 # Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -112,7 +121,7 @@ DATABASES = {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': config('DB_NAME', default='e_sugu'),
         'USER': config('DB_USER', default='postgres'),
-        'PASSWORD': config('DB_PASSWORD', default='Confidence00'),
+        'PASSWORD': config('DB_PASSWORD', default=''),
         'HOST': config('DB_HOST', default='localhost'),
         'PORT': config('DB_PORT', default='5432'),
     }
@@ -209,7 +218,7 @@ SIMPLE_JWT = {
 }
 
 # CORS
-CORS_ALLOW_ALL_ORIGINS=True
+CORS_ALLOW_ALL_ORIGINS = config('CORS_ALLOW_ALL_ORIGINS', default=DEBUG, cast=bool)
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://localhost:5174",
@@ -221,6 +230,8 @@ CORS_ALLOWED_ORIGINS = [
     "http://127.0.0.1:5174",
     "http://127.0.0.1:5175",
 ]
+if FRONTEND_URL not in CORS_ALLOWED_ORIGINS:
+    CORS_ALLOWED_ORIGINS.append(FRONTEND_URL)
 CORS_ALLOW_HEADERS = [
     'accept',
     'accept-encoding',
@@ -261,8 +272,6 @@ STRIPE_PUBLISHABLE_KEY = config('STRIPE_PUBLISHABLE_KEY')
 STRIPE_CURRENCY = 'xof'
 STRIPE_CONNECT_ENABLED = True
 STRIPE_WEBHOOK_SECRET = config('STRIPE_WEBHOOK_SECRET', default='')
-STRIPE_SECRET_KEY="sk_test_51RGQ0tQPiTasEOUobtCvldqqCKe78sXdNvArOctS3wHqTEeQKuPQ0UynqnfYBfxjg8fmuFmAoE8zkVh8SpTwn0PP009nI7LbE9"
-STRIPE_PUBLISHABLE_KEY="pk_test_51RGQ0tQPiTasEOUoLzfyMSAFUH9UTCSSnna0ubGD8BvpMdx0iEMWFQvAwaTG9BklzfABbaoJK23bRn5cIhuLd0eo00UJ7az9t9"
 
 # Agora (Live Streaming)
 AGORA_APP_ID = config('AGORA_APP_ID', default='')
@@ -340,7 +349,7 @@ LOGGING = {
     },
 }
 SECURE_CROSS_ORIGIN_OPENER_POLICY = None  # Disable COOP for development
-LOGIN_REDIRECT_URL='http://localhost:5173/auth/google/callback/'
+LOGIN_REDIRECT_URL = f'{FRONTEND_URL}/auth/google/callback/'
 ACCOUNT_EMAIL_VERIFICATION='none'
 ACCOUNT_AUTHENTICATION='email'
 

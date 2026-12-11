@@ -112,50 +112,6 @@ class Transaction(models.Model):
     
     
     
-    def create_order_after_payment(self):
-        """Créer une commande après paiement réussi"""
-        from commandes.models import Order, OrderItem
-        
-        if self.status == 'completed' and not self.order:
-            try:
-                logger.info(f"🔄 Création de commande pour transaction {self.id}")
-                date_str = timezone.now().strftime('%y%m%d%H%M')  # Format plus court
-                order_number = f"ORD-{self.id}-{date_str}"
-                # Créer la commande
-                order = Order.objects.create(
-                    user=self.user, 
-                    listing=self.listing, 
-                    quantity=self.quantity,  
-                    total_price=self.total_amount,
-                    status='confirmed',  # Commande confirmée après paiemen     # 🔥 AJOUTER user aussi si nécessaire
-                    order_number=order_number,
-                    shipping_address="À définir",  # Valeur par défaut
-                    customer_notes="Paiement en ligne"
-                )
-                
-                # Créer l'item de commande
-                OrderItem.objects.create(
-                    order=order,
-                    listing=self.listing,
-                    quantity=self.quantity,
-                    price=self.amount
-                )
-                self.listing.mark_as_sold(self.quantity)
-                self.order = order
-                self.save()
-                from notifications.models import Notification
-                Notification.objects.create(
-                    user=self.seller,
-                    type='order',
-                    content=f'Nouvelle commande #{order.id} pour "{self.listing.title}"'
-                )
-                logger.info(f"✅ Commande #{order.id} créée pour transaction {self.id}")
-                return order
-            except Exception as e:
-                logger.error(f"❌ Erreur création commande: {e}")
-                # 🔥 SOLUTION DE FALLBACK
-                return self.create_order_fallback()
-        return self.order
     def release_payment_to_seller(self):
         try:
             if self.status != 'held':
@@ -175,38 +131,3 @@ class Transaction(models.Model):
         except Exception as e:
             logger.error(f"Erreur libération paiement: {e}")
             return False
-    
-def create_order_fallback(self):
-    """Approche simple pour créer une commande (fallback)"""
-    try:
-        # Format très court pour order_number
-        order_number = f"ORD-{self.id}"
-        
-        # Créer avec seulement les champs absolument requis
-        order = Order.objects.create(
-           
-            user=self.user,
-            listing=self.listing,
-            quantity=self.quantity,
-            total_price=self.total_amount,
-            status='confirmed',
-            order_number=order_number
-        )
-        
-        # Créer OrderItem séparément
-        OrderItem.objects.create(
-            order=order,
-            listing=self.listing,
-            quantity=self.quantity,
-            price=self.amount
-        )
-        
-        self.order = order
-        self.save()
-        logger.info(f"✅ Commande fallback #{order.id} créée")
-        return order
-        
-    except Exception as e:
-        logger.error(f"❌ Échec création fallback: {e}")
-        return None
-    
