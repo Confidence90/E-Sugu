@@ -1,3 +1,125 @@
+# 🚀 Installation sur Ubuntu (développement local)
+
+La plateforme E-Sugu se compose de quatre dépôts :
+
+| Dépôt | Rôle | Adresse en local |
+|---|---|---|
+| `E-Sugu` (ce dépôt) | API Django | http://localhost:8000 |
+| `frontend1` | Boutique (acheteurs) | http://localhost:5173 |
+| `merchant-maple` | Espace vendeur | http://localhost:5175 |
+| `esugu-zenith` | Tableau de bord administrateur | http://localhost:5177 |
+
+Commencez toujours par le backend : les trois interfaces l'appellent.
+
+## 1. Outils système (une seule fois)
+
+```bash
+sudo apt update
+sudo apt install -y git python3 python3-venv python3-pip postgresql postgresql-contrib
+
+# Node.js 22 (la version fournie par apt est souvent trop ancienne)
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+node -v   # doit afficher v22.x
+```
+
+Python 3.10 ou plus récent est requis (Ubuntu 22.04 et 24.04 conviennent).
+
+## 2. Base de données PostgreSQL
+
+```bash
+sudo -u postgres psql -c "CREATE USER esugu WITH PASSWORD 'choisissez-un-mot-de-passe';"
+sudo -u postgres createdb -O esugu esugu
+```
+
+## 3. Backend (ce dépôt)
+
+```bash
+cd E-Sugu
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Éditez `.env` (`nano .env`). Pour le développement, ceci suffit :
+
+```ini
+DEBUG=True
+SECRET_KEY=une-longue-chaine-aleatoire
+DB_NAME=esugu
+DB_USER=esugu
+DB_PASSWORD=choisissez-un-mot-de-passe
+DB_HOST=localhost
+DB_PORT=5432
+# Les e-mails (codes OTP…) s'affichent dans le terminal au lieu d'être envoyés
+EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend
+```
+
+Pour générer une `SECRET_KEY` :
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+Les autres clés (Stripe, Google, Facebook, Agora) ne servent qu'aux paiements,
+à la connexion sociale et au direct : laissez-les vides tant que vous n'en avez pas besoin.
+Ne commitez jamais le fichier `.env`.
+
+Puis :
+
+```bash
+python manage.py migrate
+python manage.py createsuperuser   # votre compte administrateur
+python manage.py runserver
+```
+
+L'API répond sur http://localhost:8000 et la documentation interactive sur
+http://localhost:8000/api/docs/. Laissez ce terminal ouvert.
+
+## 4. Les interfaces (un terminal par projet)
+
+```bash
+cd frontend1        && cp .env.example .env && npm install && npm run dev   # :5173
+cd esugu-zenith     && cp .env.example .env && npm install && npm run dev   # :5177
+cd merchant-maple   && npm install && npm run dev                           # :5175 (.env déjà fourni)
+```
+
+Par défaut, toutes pointent vers `http://localhost:8000`
+(`VITE_API_URL` pour frontend1 et zenith, `VITE_API_BASE_URL` pour merchant-maple).
+
+## 5. Vérifier que tout fonctionne
+
+1. Connectez-vous à **zenith** (http://localhost:5177) avec le compte créé par `createsuperuser`.
+2. Créez un compte sur la **boutique** (http://localhost:5173) ; le code OTP s'affiche dans le terminal du backend.
+3. Depuis ce compte, demandez à devenir vendeur, puis validez la demande dans zenith (page *Vendeurs*).
+4. Connectez-vous avec ce compte sur l'**espace vendeur** (http://localhost:5175).
+
+## 6. Au quotidien
+
+```bash
+git pull
+source venv/bin/activate
+pip install -r requirements.txt   # si les dépendances ont changé
+python manage.py migrate          # après chaque mise à jour du backend
+python manage.py runserver
+```
+
+Côté interfaces : `git pull`, puis `npm install` si `package.json` a changé, puis `npm run dev`.
+
+## 7. Mise en production (rappels)
+
+- `DEBUG=False`, une vraie `SECRET_KEY`, `ALLOWED_HOSTS=votre-domaine`, `FRONTEND_URL=https://adresse-de-la-boutique`.
+- En `DEBUG=False`, seules les origines listées dans `CORS_ALLOWED_ORIGINS` (`e_sugu/settings.py`)
+  peuvent appeler l'API : ajoutez-y les adresses publiques de la boutique, de zenith et de merchant-maple.
+- Dans chaque interface, faites pointer la variable d'API vers l'adresse publique, puis `npm run build`
+  (le site statique est produit dans `dist/`).
+- Lancez `python manage.py migrate` à chaque déploiement.
+
+---
+
+# 📚 Référence de l'API
+
 ### URLs d'accès
 - **API Base**: `http://localhost:8000`
 - **Interface Web**: `http://localhost:8000` (pour visualiser les données)
