@@ -123,13 +123,11 @@ class User(AbstractBaseUser, PermissionsMixin):
     
     def save(self, *args, **kwargs):
         old_instance = None
-        original_pending = None
 
         # Récupérer l'ancienne instance si l'utilisateur existe
         if self.pk:
             try:
                 old_instance = User.objects.get(pk=self.pk)
-                original_pending = old_instance.is_seller_pending
             except User.DoesNotExist:
                 pass
 
@@ -149,12 +147,9 @@ class User(AbstractBaseUser, PermissionsMixin):
                 self.is_seller_pending = True
                 self.is_verified = False
 
-            # 🔒 Protection du pending (admin seul peut modifier)
-            elif (
-                original_pending is not None
-                and 'is_seller_pending' not in kwargs.get('update_fields', [])
-            ):
-                self.is_seller_pending = original_pending
+            # Un vendeur existant garde la valeur qu'on lui donne : les vues
+            # d'approbation (KYC, statut vendeur) la remettent à False et
+            # seules des vues réservées aux admins l'exposent en écriture.
 
         # ----------------------------
         # GESTION ROLE ADMIN
@@ -404,6 +399,15 @@ class VendorProfile(models.Model):
             except VendorProfile.DoesNotExist:
                 pass  # Nouvelle instance
         super().save(*args, **kwargs)
+
+        # Un profil approuvé et vérifié lève l'attente du vendeur, quelle que
+        # soit la vue qui l'a approuvé (sans repasser par User.save).
+        if self.status == 'approved' and self.verification_status == 'verified':
+            User.objects.filter(pk=self.user_id, is_seller_pending=True).update(
+                is_seller_pending=False
+            )
+            if hasattr(self, 'user') and self.user.is_seller_pending:
+                self.user.is_seller_pending = False
 
     class Meta:
         verbose_name = "Profil Vendeur"
