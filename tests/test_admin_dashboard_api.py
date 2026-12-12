@@ -193,6 +193,16 @@ def test_vendor_check_status_exposes_shop_status():
     res = client.get('/api/users/vendor/check-status/')
     assert res.status_code == 200
     assert res.json()['vendor_status'] == 'pending'
+    assert res.json()['shop_name'] == 'Boutique'
+    assert res.json()['kyc_submitted'] is False
+
+
+def test_login_does_not_log_password(caplog):
+    import logging
+    UserFactory(email='vendeur.log@example.com')
+    with caplog.at_level(logging.DEBUG):
+        APIClient().post('/api/users/login/', {'email': 'vendeur.log@example.com', 'password': 'MotDePasseSecret!9'}, format='json')
+    assert 'MotDePasseSecret!9' not in caplog.text
 
 
 def test_seller_reviews_export_only_own_reviews():

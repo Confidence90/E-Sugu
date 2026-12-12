@@ -131,7 +131,7 @@ Vous pouvez dès maintenant :
 • Accéder à toutes les fonctionnalités vendeur
 
 🔗 Connectez-vous à votre espace vendeur : 
-{settings.FRONTEND_URL}/vendor/dashboard
+{settings.VENDOR_URL}/dashboard
 
 Pour toute assistance, notre équipe support est disponible.
 
@@ -164,7 +164,7 @@ Votre demande de création de compte vendeur nécessite des modifications.
 4. Soumettez à nouveau pour validation
 
 🔗 Accéder à votre profil : 
-{settings.FRONTEND_URL}/vendor/profile
+{settings.VENDOR_URL}/profile
 
 Une fois les corrections effectuées, notre équipe réexaminera votre demande.
 

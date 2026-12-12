@@ -309,7 +309,7 @@ class FacebookLoginView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, *args, **kwargs):
-        logger.debug("📱 Requête Facebook reçue: %s", request.data)
+        logger.debug("Requête de connexion Facebook reçue")
 
         # 1️⃣ Récupération du token OU du code
         access_token = request.data.get("access_token")
@@ -519,7 +519,7 @@ class FacebookLoginView(APIView):
 
 class AppleLoginView(APIView):
     def post(self, request, *args, **kwargs):
-        logger.debug("Requête reçue: %s", request.data)
+        logger.debug("Requête de connexion Apple reçue")
         id_token = request.data.get('id_token')
         first_name = request.data.get('first_name', '')
         last_name = request.data.get('last_name', '')
