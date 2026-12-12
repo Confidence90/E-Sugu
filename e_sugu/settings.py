@@ -31,6 +31,8 @@ ALLOWED_HOSTS = config(
 )
 # Adresse du frontend, utilisée dans les liens des e-mails et les redirections.
 FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173').rstrip('/')
+# Adresse de l'espace vendeur (merchant-maple), utilisée dans les e-mails aux vendeurs.
+VENDOR_URL = config('VENDOR_URL', default='http://localhost:5175').rstrip('/')
 # Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -121,7 +123,7 @@ DATABASES = {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': config('DB_NAME', default='e_sugu'),
         'USER': config('DB_USER', default='postgres'),
-        'PASSWORD': config('DB_PASSWORD', default='Confidence00'),
+        'PASSWORD': config('DB_PASSWORD', default=''),
         'HOST': config('DB_HOST', default='localhost'),
         'PORT': config('DB_PORT', default='5432'),
     }
@@ -224,8 +226,9 @@ from decouple import Csv
 CORS_ALLOWED_ORIGINS = [
     o.strip() for o in config('CORS_ALLOWED_ORIGINS', default='', cast=Csv()) if o.strip()
 ]
-if FRONTEND_URL not in CORS_ALLOWED_ORIGINS:
-    CORS_ALLOWED_ORIGINS.append(FRONTEND_URL)
+for _origin in (FRONTEND_URL, VENDOR_URL):
+    if _origin not in CORS_ALLOWED_ORIGINS:
+        CORS_ALLOWED_ORIGINS.append(_origin)
 CORS_ALLOW_HEADERS = [
     'accept',
     'accept-encoding',

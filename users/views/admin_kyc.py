@@ -437,7 +437,7 @@ Vous pouvez désormais :
 • Accéder à toutes les fonctionnalités vendeur
 
 🔗 Connectez-vous à votre espace vendeur : 
-{settings.FRONTEND_URL}/vendor/dashboard
+{settings.VENDOR_URL}/dashboard
 
 Pour toute assistance, notre équipe support est disponible.
 
@@ -476,7 +476,7 @@ Votre dossier KYC nécessite des corrections avant validation.
 - Score KYC actuel : {vendor_profile.kyc_confidence_score}/100
 
 🔗 Accéder à votre profil : 
-{settings.FRONTEND_URL}/vendor/profile
+{settings.VENDOR_URL}/profile
 
 Une fois les corrections effectuées, notre équipe réexaminera votre dossier.
 

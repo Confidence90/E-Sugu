@@ -283,7 +283,7 @@ Félicitations! Votre compte vendeur a été créé avec succès.
 ⏳ Votre compte sera activé après validation KYC par notre équipe.
 Vous recevrez une notification par email une fois validé.
 
-🔗 Accédez à votre espace vendeur : {settings.FRONTEND_URL}/vendor/dashboard
+🔗 Accédez à votre espace vendeur : {settings.VENDOR_URL}/dashboard
 
 Pour toute question, contactez-nous à support@e-sugu.com.
 
@@ -306,7 +306,7 @@ class LoginView(GenericAPIView):
     throttle_classes = [AnonRateThrottle]  # Protection contre les attaques brute force
 
     def post(self, request):
-        logger.debug("Requête de connexion: %s ",  request.data)
+        logger.debug("Requête de connexion pour %s", request.data.get('email'))
         serializer = self.serializer_class(data=request.data, context={'request': request})
         
         try:
@@ -366,7 +366,6 @@ class RefreshTokenView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        logger.debug("Requête de rafraîchissement: %s", request.data)
         try:
             refresh_token = request.data.get('refresh_token')
             refresh = RefreshToken(refresh_token)
@@ -400,7 +399,7 @@ class RequestResetPasswordAPIView(GenericAPIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        logger.debug("🚀 Requête de réinitialisation reçue: %s", request.data)
+        logger.debug("Demande de réinitialisation du mot de passe")
         serializer = self.get_serializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
         
@@ -419,7 +418,7 @@ class RequestResetPasswordAPIView(GenericAPIView):
 
 class ConfirmResetPasswordWithOTPAPIView(GenericAPIView):
     def post(self, request):
-        logger.debug("Réinitialisation OTP: %s", request.data)
+        logger.debug("Confirmation de réinitialisation par OTP")
         identifier = request.data.get('identifier')
         otp_code = request.data.get('otp_code')
         new_password = request.data.get('new_password')
@@ -470,7 +469,7 @@ class SetNewPassword(GenericAPIView):
     permission_classes = [AllowAny]
 
     def patch(self, request):
-        logger.info("Réinitialisation de mot de passe", extra={'data': request.data})
+        logger.info("Réinitialisation de mot de passe")
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         serializer.save()
