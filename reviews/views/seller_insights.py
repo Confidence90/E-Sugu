@@ -9,6 +9,9 @@ from django.utils import timezone
 from django.utils import timezone
 from rest_framework.decorators import permission_classes
 from ..models import Review
+
+# Avis visibles par le vendeur : sur ses produits et sur sa boutique.
+SELLER_REVIEW_TYPES = ('product', 'seller')
 from ..serializers import SellerReviewSerializer
 
 
@@ -32,7 +35,7 @@ class SellerAverageRatingView(APIView):
         # Récupérer toutes les statistiques
         reviews = Review.objects.filter(
             reviewed=request.user,
-            review_type='product'
+            review_type__in=SELLER_REVIEW_TYPES,
         )
         
         stats = reviews.aggregate(
@@ -98,7 +101,7 @@ class SellerResponseHistoryView(APIView):
         
         replied_reviews = Review.objects.filter(
             reviewed=request.user,
-            review_type='product',
+            review_type__in=SELLER_REVIEW_TYPES,
             seller_reply__isnull=False
         ).order_by('-reply_date')
         
@@ -139,7 +142,7 @@ class SellerReviewAnalyticsView(APIView):
         
         reviews = Review.objects.filter(
             reviewed=request.user,
-            review_type='product'
+            review_type__in=SELLER_REVIEW_TYPES,
         )
         
         # Tendances mensuelles
@@ -152,7 +155,7 @@ class SellerReviewAnalyticsView(APIView):
         
         # Comparaison avec les autres vendeurs (simplifiée)
         all_sellers_avg = Review.objects.filter(
-            review_type='product'
+            review_type__in=SELLER_REVIEW_TYPES,
         ).aggregate(avg=Avg('rating'))['avg'] or 0
         
         return Response({

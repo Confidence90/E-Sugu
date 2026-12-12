@@ -9,6 +9,9 @@ from django.utils import timezone
 from django.utils import timezone
 from rest_framework.decorators import permission_classes
 from ..models import Review
+
+# Avis visibles par le vendeur : sur ses produits et sur sa boutique.
+SELLER_REVIEW_TYPES = ('product', 'seller')
 from ..serializers import SellerReviewSerializer
 
 
@@ -30,7 +33,7 @@ class SellerReviewsView(APIView):
         # Récupérer tous les avis où le vendeur est celui qui a été évalué
         reviews = Review.objects.filter(
             reviewed=request.user,
-            review_type='product'  # Uniquement les avis sur les produits
+            review_type__in=SELLER_REVIEW_TYPES,
         ).order_by('-created_at')
         
         # Statistiques pour le dashboard du vendeur
@@ -129,7 +132,7 @@ class SellerListingReviewsView(APIView):
         # Note: Vous devrez peut-être ajuster cette logique en fonction de votre modèle
         reviews = Review.objects.filter(
             reviewed=request.user,
-            review_type='product'
+            review_type__in=SELLER_REVIEW_TYPES,
         ).order_by('-created_at')
         
         # Filtrer par annonce si vous avez un champ de référence
@@ -178,7 +181,7 @@ class SellerPositiveReviewsView(APIView):
         # Récupérer uniquement les avis positifs (4 et 5 étoiles)
         positive_reviews = Review.objects.filter(
             reviewed=request.user,
-            review_type='product',
+            review_type__in=SELLER_REVIEW_TYPES,
             rating__in=[4, 5]
         ).order_by('-rating', '-created_at')
         
@@ -252,7 +255,7 @@ class SellerPositiveReviewsView(APIView):
         """Calculer le pourcentage d'avis positifs par rapport au total"""
         total_reviews = Review.objects.filter(
             reviewed=seller,
-            review_type='product'
+            review_type__in=SELLER_REVIEW_TYPES,
         ).count()
         
         if total_reviews > 0:
@@ -316,7 +319,7 @@ class SellerPendingReplyView(APIView):
         # Récupérer les avis sans réponse
         pending_reviews = Review.objects.filter(
             reviewed=request.user,
-            review_type='product',
+            review_type__in=SELLER_REVIEW_TYPES,
             seller_reply__isnull=True
         ).order_by('-created_at')
         
@@ -427,12 +430,12 @@ class SellerPendingReplyView(APIView):
         """Calculer le taux de réponse"""
         total_reviews = Review.objects.filter(
             reviewed=seller,
-            review_type='product'
+            review_type__in=SELLER_REVIEW_TYPES,
         ).count()
         
         replied_reviews = Review.objects.filter(
             reviewed=seller,
-            review_type='product',
+            review_type__in=SELLER_REVIEW_TYPES,
             seller_reply__isnull=False
         ).count()
         
@@ -482,7 +485,7 @@ class SellerNegativeReviewsView(APIView):
         
         negative_reviews = Review.objects.filter(
             reviewed=request.user,
-            review_type='product',
+            review_type__in=SELLER_REVIEW_TYPES,
             rating__in=[1, 2, 3]
         ).order_by('-created_at')
         

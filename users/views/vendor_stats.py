@@ -11,7 +11,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from ..stats import build_performance_report, build_quick_stats, build_sales_report, build_vendor_dashboard
+from ..stats import (
+    build_performance_report,
+    build_quick_stats,
+    build_sales_report,
+    build_vendor_dashboard,
+    build_wallet,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +57,21 @@ class VendorPerformanceView(APIView):
         if not request.user.is_seller:
             return Response(SELLERS_ONLY, status=status.HTTP_403_FORBIDDEN)
         return Response(build_performance_report(request.user))
+
+
+class VendorWalletView(APIView):
+    """Portefeuille : soldes (versé, en séquestre, commissions) et historique paginé (?page=)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if not request.user.is_seller:
+            return Response(SELLERS_ONLY, status=status.HTTP_403_FORBIDDEN)
+        try:
+            page = int(request.GET.get('page', 1))
+        except ValueError:
+            page = 1
+        return Response(build_wallet(request.user, page=page))
 
 
 @api_view(['GET'])

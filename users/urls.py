@@ -40,6 +40,7 @@ urlpatterns = [
     path('vendor/sales-report/', VendorSalesReportView.as_view(), name='vendor-sales-report'),
     path('vendor/performance/', VendorPerformanceView.as_view(), name='vendor-performance'),
     path('vendor/quick-stats/', vendor_quick_stats, name='vendor-quick-stats'),
+    path('vendor/wallet/', VendorWalletView.as_view(), name='vendor-wallet'),
     path('vendor/check-status/', check_vendor_status, name='vendor-check-status'),
     path('vendor/activate/', activate_vendor_status, name='vendor-activate'),
     path('vendor/create-profile/', create_vendor_profile, name='vendor-create-profile'),

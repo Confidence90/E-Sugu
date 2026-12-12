@@ -7,5 +7,6 @@ from .dashboard import build_vendor_dashboard
 from .performance import build_performance_report
 from .quick import build_quick_stats
 from .sales_report import build_sales_report
+from .wallet import build_wallet
 
-__all__ = ['build_vendor_dashboard', 'build_performance_report', 'build_quick_stats', 'build_sales_report']
+__all__ = ['build_vendor_dashboard', 'build_performance_report', 'build_quick_stats', 'build_sales_report', 'build_wallet']
