@@ -29,6 +29,7 @@ Python 3.10 ou plus récent est requis (Ubuntu 22.04 et 24.04 conviennent).
 
 ```bash
 sudo -u postgres psql -c "CREATE USER esugu WITH PASSWORD 'choisissez-un-mot-de-passe';"
+
 sudo -u postgres createdb -O esugu esugu
 ```
 
