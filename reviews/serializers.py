@@ -26,7 +26,7 @@ class ReviewSerializer(serializers.ModelSerializer):
     def get_time_ago(self, obj):
         from django.utils import timezone
         from django.utils.timesince import timesince
-        return timesince(obj.created_at).split(',')[0] + ' ago'
+        return 'il y a ' + timesince(obj.created_at).split(',')[0]
     
     def get_helpful_percentage(self, obj):
         return obj.helpful_score
@@ -142,7 +142,7 @@ class SellerReviewSerializer(serializers.ModelSerializer):
         from django.utils import timezone
         from django.utils.timesince import timesince
         if obj.created_at:
-            return timesince(obj.created_at).split(',')[0] + ' ago'
+            return 'il y a ' + timesince(obj.created_at).split(',')[0]
         return ''
     
     def get_helpful_percentage(self, obj):

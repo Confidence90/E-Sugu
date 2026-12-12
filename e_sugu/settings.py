@@ -33,6 +33,8 @@ ALLOWED_HOSTS = config(
 FRONTEND_URL = config('FRONTEND_URL', default='http://localhost:5173').rstrip('/')
 # Adresse de l'espace vendeur (merchant-maple), utilisée dans les e-mails aux vendeurs.
 VENDOR_URL = config('VENDOR_URL', default='http://localhost:5175').rstrip('/')
+# Compte administrateur qui reçoit les messages adressés au support (optionnel).
+SUPPORT_USER_EMAIL = config('SUPPORT_USER_EMAIL', default='')
 # Application definition
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -65,6 +67,7 @@ INSTALLED_APPS = [
     'reviews',
     'events',
     'administration',
+    'marketing',
     'paniers',
     'commandes',
     'livestream',

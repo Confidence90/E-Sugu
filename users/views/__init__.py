@@ -65,6 +65,7 @@ from .vendor_stats import (  # noqa: F401
     VendorStatsView,
     VendorSalesReportView,
     VendorPerformanceView,
+    VendorWalletView,
     vendor_quick_stats,
     track_dashboard_view,
 )
@@ -161,6 +162,7 @@ __all__ = [
     'VendorStatsView',
     'VendorSalesReportView',
     'VendorPerformanceView',
+    'VendorWalletView',
     'vendor_quick_stats',
     'track_dashboard_view',
     'AdminVendorKYCView',

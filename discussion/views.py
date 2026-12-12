@@ -4,7 +4,24 @@ from rest_framework.views import APIView
 from .models import Discussion, Message
 from .serializers import DiscussionSerializer, MessageSerializer, CreateMessageSerializer, CreateDiscussionSerializer
 from users.models import User
+from django.conf import settings
 from django.db import models
+
+
+def support_admin():
+    """Administrateur qui reçoit les messages adressés « au support ».
+
+    SUPPORT_USER_EMAIL (réglage optionnel) désigne ce compte ; à défaut, le premier
+    super-administrateur actif, puis le premier membre du staff actif.
+    """
+    email = getattr(settings, 'SUPPORT_USER_EMAIL', '')
+    admins = User.objects.filter(is_active=True)
+    if email:
+        user = admins.filter(email__iexact=email).first()
+        if user:
+            return user
+    return (admins.filter(is_superuser=True).order_by('id').first()
+            or admins.filter(is_staff=True).order_by('id').first())
 
 class DiscussionViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = DiscussionSerializer
@@ -75,10 +92,15 @@ class SendMessageView(APIView):
 
                 else:
                     # Création d'une nouvelle discussion
-                    if not recipient_id:
+                    if recipient_id:
+                        recipient = User.objects.get(id=recipient_id)
+                    elif user.is_staff or user.is_superuser:
                         return Response({'error': 'Destinataire requis pour nouvelle discussion.'}, status=400)
-                    
-                    recipient = User.objects.get(id=recipient_id)
+                    else:
+                        # Sans destinataire, un vendeur ou un acheteur écrit au support.
+                        recipient = support_admin()
+                        if recipient is None:
+                            return Response({'error': 'Le support n\'est pas disponible pour le moment.'}, status=503)
                     
                     # VÉRIFICATION CRITIQUE : Un des participants doit être admin
                     is_user_admin = user.is_staff or user.is_superuser

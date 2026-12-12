@@ -11,14 +11,13 @@ from .common import COMPLETED, PERIOD_DAYS, vendor_listings, vendor_orders
 def build_sales_report(user, start_date=None, end_date=None):
     """start_date / end_date : chaînes AAAA-MM-JJ ; par défaut les 30 derniers jours."""
     if start_date and end_date:
-        start, end = start_date, end_date
+        # Dates incluses : une commande passée le jour de fin compte aussi.
+        orders = vendor_orders(user).filter(created_at__date__range=[start_date, end_date])
     else:
         end_dt = timezone.now()
         start_dt = end_dt - timedelta(days=PERIOD_DAYS)
-        start, end = start_dt, end_dt
         start_date, end_date = start_dt.isoformat(), end_dt.isoformat()
-
-    orders = vendor_orders(user).filter(created_at__range=[start, end])
+        orders = vendor_orders(user).filter(created_at__range=[start_dt, end_dt])
     completed = orders.filter(status__in=COMPLETED)
 
     return {
